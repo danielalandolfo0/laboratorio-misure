@@ -285,7 +285,7 @@
       };
       $("papila-reference").onchange = showRanking;
       countControl.oninput = showRanking;
-      countControl.onchange = () => { countControl.value = String(Math.min(rows.length - 1,Math.max(1,Math.trunc(Number(countControl.value)) || 10))); showRanking(); };
+      countControl.onchange = () => { countControl.value = String(Math.min(rows.length - 1,Math.max(1,Math.trunc(Number(countControl.value)) || 10))); };
       $("papila-download-ranks").onclick = () => {
         const csvCell = value => '"' + String(value).replace(/"/g,'""') + '"';
         const csv = [
