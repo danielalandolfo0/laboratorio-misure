@@ -9,6 +9,7 @@ const {chromium} = require("playwright");
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto("http://127.0.0.1:8765/");
+    assert.equal(await page.locator('#instance-images').count(),0);
     await page.locator("#learning-dataset").selectOption("apprendimento.html");
     await page.locator("#learning-dataset-choice button").click();
     assert.equal(await page.locator("#learning-title").innerText(), "Linnerud di scikit-learn");
