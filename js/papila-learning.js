@@ -10,6 +10,8 @@
   let chosenGroups = [];
   const assigned = new Map(), scalings = new Map();
   let selectedKeys = [];
+  let meaningGroups = [], meaningIndex = 0, meaningQuestion = 0;
+  const meaningAnswers = new Map();
 
   function stage(id) {
     for (const name of ["papila-setup","papila-block-stage","papila-scaling-stage","papila-meaning-stage","papila-comparison","papila-completion"])
@@ -31,15 +33,53 @@
   function isBinary(columns) {
     return columns.every(key => rows.every(row => row[key] === "" || row[key] === "0" || row[key] === "1"));
   }
+  function questionsFor(group) {
+    if (group.columns.length === 1 && !isBinary(group.columns)) return [];
+    if (isBinary(group.columns)) return [{title:"Due assenze comuni devono contare come somiglianza?",choices:[
+      ["yes","Sì, anche l’assenza comune indica somiglianza."],
+      ["no","No, contano soprattutto le caratteristiche presenti."],
+      ["unsure","Non sono sicuro."]]}];
+    return [
+      {title:"Se i pazienti differiscono su più caratteristiche, cosa conta di più?",choices:[
+        ["largest","Soprattutto la differenza più grande."],
+        ["together","L’insieme delle differenze."],
+        ["unsure","Non sono sicuro."]]},
+      {title:"Quando consideri tutte le differenze, come valuti quelle grandi?",choices:[
+        ["linear","Ogni scarto contribuisce in proporzione alla sua grandezza."],
+        ["amplify","Gli scarti grandi devono incidere più che in proporzione."],
+        ["unsure","Non sono sicuro."]]}
+    ];
+  }
+  function candidatesFor(group) {
+    if (!questionsFor(group).length) return ["manhattan"];
+    const answers = meaningAnswers.get(group.name) || [];
+    if (isBinary(group.columns)) return answers[0] === "yes" ? ["hamming"] : answers[0] === "no" ? ["jaccard"] : ["hamming","jaccard"];
+    if (answers[0] === "largest") return ["chebyshev"];
+    const sum = answers[1] === "linear" ? ["manhattan"] : answers[1] === "amplify" ? ["euclidean"] : ["manhattan","euclidean"];
+    return answers[0] === "together" ? sum : ["chebyshev",...sum];
+  }
   function renderMeaning() {
-    $("papila-measures").innerHTML = groupsFor(selectedKeys).map(({name,columns}) => {
-      const binary = isBinary(columns);
-      if (columns.length === 1 && !binary) return '<div class="meaning-item"><h3>' + escape(name) + '</h3><p>Una sola quantità: conta lo scarto assoluto. Non servono altre domande.</p></div>';
-      const question = binary ? "Due assenze contemporanee devono contare come somiglianza?" : "Quali differenze devono contare di più?";
-      const choices = binary ? [["hamming","Sì: confronto uguale/diverso"],["jaccard","No: contano soprattutto le presenze"],["unsure","Non sono sicuro"]]
-        : [["manhattan","La somma degli scarti"],["euclidean","Gli scarti grandi pesano di più"],["chebyshev","Conta lo scarto più grande"],["unsure","Non sono sicuro"]];
-      return '<div class="meaning-item"><h3>' + escape(name) + '</h3><p>' + columns.map(escape).join(' · ') + '</p><label>' + question + '<select class="papila-answer" data-group="' + escape(name) + '"><option value="">Scegli una risposta</option>' + choices.map(([id,label]) => '<option value="' + id + '">' + label + '</option>').join('') + '</select></label></div>';
-    }).join("");
+    const group = meaningGroups[meaningIndex];
+    const done = !group;
+    $("papila-start").hidden = !done;
+    $("papila-question-skip").hidden = done;
+    $("papila-question-back").textContent = meaningIndex === 0 && meaningQuestion === 0 ? "Indietro: riscalamento" : "Domanda precedente";
+    $("papila-question-progress").textContent = done ? "Hai esaminato tutti i blocchi." : "Blocco " + (meaningIndex + 1) + " di " + meaningGroups.length;
+    if (done) { $("papila-measures").innerHTML = "<p>Puoi iniziare i confronti oppure tornare alle domande per cambiare le risposte.</p>"; return; }
+    const questions = questionsFor(group);
+    if (!questions.length) {
+      $("papila-measures").innerHTML = '<div class="meaning-item"><h3>' + escape(group.name) + '</h3><p>' + group.columns.map(escape).join(' · ') + '</p><p>Una sola quantità: conta lo scarto assoluto. Non servono altre domande.</p><button class="action" id="papila-question-continue" type="button">Blocco successivo</button></div>';
+      return;
+    }
+    const question = questions[meaningQuestion];
+    const chosen = (meaningAnswers.get(group.name) || [])[meaningQuestion];
+    $("papila-measures").innerHTML = '<div class="meaning-item papila-question"><h3>' + escape(group.name) + '</h3><p>' + group.columns.map(escape).join(' · ') + '</p><p>Domanda ' + (meaningQuestion + 1) + ' di ' + questions.length + '</p><h4>' + escape(question.title) + '</h4>' + question.choices.map(([value,label]) => '<button type="button" class="papila-answer" data-answer="' + value + '"' + (value === chosen ? ' aria-current="true"' : '') + '>' + escape(label) + '</button>').join('') + '</div>';
+  }
+  function nextMeaning() {
+    const group = meaningGroups[meaningIndex];
+    if (group && meaningQuestion + 1 < questionsFor(group).length && (meaningAnswers.get(group.name) || [])[0] !== "largest") meaningQuestion++;
+    else { meaningIndex++; meaningQuestion = 0; }
+    renderMeaning();
   }
 
   function parseCsv(text) {
@@ -120,7 +160,37 @@
   $("papila-scaling").addEventListener("change", event => {
     if (event.target.matches(".papila-scale")) scalings.set(event.target.dataset.group,event.target.value);
   });
-  $("papila-confirm-scaling").addEventListener("click", () => { renderMeaning(); stage("papila-meaning-stage"); });
+  $("papila-confirm-scaling").addEventListener("click", () => {
+    meaningGroups = groupsFor(selectedKeys);
+    meaningAnswers.clear();
+    meaningIndex = 0; meaningQuestion = 0;
+    $("papila-meaning-error").hidden = true;
+    renderMeaning(); stage("papila-meaning-stage");
+  });
+  $("papila-measures").addEventListener("click", event => {
+    const answer = event.target.closest("button[data-answer]");
+    if (answer) {
+      const group = meaningGroups[meaningIndex];
+      const values = meaningAnswers.get(group.name) || [];
+      values[meaningQuestion] = answer.dataset.answer;
+      meaningAnswers.set(group.name,values);
+      $("papila-meaning-error").hidden = true;
+      nextMeaning();
+    } else if (event.target.closest("#papila-question-continue")) nextMeaning();
+  });
+  $("papila-question-skip").addEventListener("click", () => {
+    meaningAnswers.set(meaningGroups[meaningIndex].name,[]);
+    meaningIndex++; meaningQuestion = 0; renderMeaning();
+  });
+  $("papila-question-back").addEventListener("click", () => {
+    if (meaningQuestion > 0) meaningQuestion--;
+    else if (meaningIndex > 0) {
+      meaningIndex--;
+      const previous = meaningGroups[meaningIndex];
+      meaningQuestion = questionsFor(previous).length === 2 && (meaningAnswers.get(previous.name) || [])[0] !== "largest" && (meaningAnswers.get(previous.name) || [])[0] !== undefined ? 1 : 0;
+    } else { stage("papila-scaling-stage"); return; }
+    renderMeaning();
+  });
 
   function random() { seed = (1664525 * seed + 1013904223) >>> 0; return seed / 4294967296; }
   function triple() {
@@ -147,25 +217,15 @@
     $("papila-next").disabled = true;
   }
   $("papila-start").addEventListener("click", () => {
-    const groups = groupsFor(selectedKeys);
-    const controls = [...$("papila-measures").querySelectorAll(".papila-answer")];
-    if (controls.some(control => !control.value)) {
-      $("papila-meaning-error").textContent = "Rispondi a tutte le domande, oppure scegli «Non sono sicuro».";
-      $("papila-meaning-error").hidden = false;
-      return;
-    }
-    const answersByGroup = new Map(controls.map(control => [control.dataset.group,control.value]));
     let combinations = 1;
-    chosenGroups = groups.map(group => {
+    chosenGroups = meaningGroups.map(group => {
       const binary = isBinary(group.columns);
-      const answer = answersByGroup.get(group.name);
-      const candidates = group.columns.length === 1 && !binary ? ["manhattan"]
-        : answer === "unsure" ? (binary ? ["hamming","jaccard"] : ["manhattan","euclidean","chebyshev"]) : [answer];
+      const candidates = candidatesFor(group);
       combinations *= candidates.length;
       return {...group,candidates,scaling:binary ? "none" : scalings.get(group.name) || "minmax"};
     });
     if (combinations > 64) {
-      $("papila-meaning-error").textContent = "Le risposte lasciano " + combinations + " combinazioni di misure. Specifica alcune risposte per ridurle a 64 o meno.";
+      $("papila-meaning-error").textContent = "Sono rimaste " + combinations + " combinazioni di misure; il limite di calcolo è 64. Torna alle domande e specifica alcune risposte.";
       $("papila-meaning-error").hidden = false;
       return;
     }
@@ -212,14 +272,32 @@
       $("papila-result").textContent = "La distanza rispetta " + result.respected + " delle " + result.total + " scelte.";
       $("papila-weights").innerHTML = result.blocks.map(block => '<tr><th scope="row">' + escape(block.label) + ' · ' + escape(block.measureLabel) + '</th><td>' + (100 * block.weight).toFixed(1) + '%</td></tr>').join("");
       $("papila-reference").innerHTML = rows.map((row,index) => '<option value="' + index + '">' + escape(row.patient_id) + '</option>').join("");
+      const countControl = $("papila-neighbor-count");
+      countControl.max = String(rows.length - 1);
+      countControl.value = String(Math.min(10,rows.length - 1));
       const showRanking = () => {
         const index = Number($("papila-reference").value);
+        const count = Math.min(rows.length - 1,Math.max(1,Math.trunc(Number(countControl.value)) || 10));
         const ordered = rows.map((row,j) => ({row,rank:result.rankMatrix[index][j]}))
-          .filter(item => item.row !== rows[index]).sort((a,b) => a.rank - b.rank).slice(0,10);
+          .filter(item => item.row !== rows[index]).sort((a,b) => a.rank - b.rank).slice(0,count);
         $("papila-nearest").innerHTML = ordered.map(({row,rank}) => '<li><button type="button" data-patient-index="' + rows.indexOf(row) + '">' + escape(row.patient_id) + '</button> · rango ' + rank + '</li>').join("");
         $("papila-nearest-card").innerHTML = "";
       };
       $("papila-reference").onchange = showRanking;
+      countControl.oninput = showRanking;
+      countControl.onchange = () => { countControl.value = String(Math.min(rows.length - 1,Math.max(1,Math.trunc(Number(countControl.value)) || 10))); showRanking(); };
+      $("papila-download-ranks").onclick = () => {
+        const csvCell = value => '"' + String(value).replace(/"/g,'""') + '"';
+        const csv = [
+          ["paziente_di_riferimento\\paziente_confrontato",...rows.map(row => row.patient_id)],
+          ...rows.map((row,i) => [row.patient_id,...result.rankMatrix[i]])
+        ].map(line => line.map(csvCell).join(",")).join("\r\n") + "\r\n";
+        const url = URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+        const link = document.createElement("a");
+        link.href = url; link.download = "papila-matrice-ranghi.csv";
+        document.body.append(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url),1000);
+      };
       $("papila-ranking").hidden = false;
       showRanking();
     } catch (error) { $("papila-result").textContent = error.message; $("papila-weights").innerHTML = ""; $("papila-ranking").hidden = true; }
@@ -227,7 +305,11 @@
   $("papila-restart").addEventListener("click", () => { $("papila-setup").hidden = false; $("papila-completion").hidden = true; setup(); });
   $("papila-nearest").addEventListener("click", event => {
     const button = event.target.closest("button[data-patient-index]");
-    if (button) $("papila-nearest-card").innerHTML = card(rows[Number(button.dataset.patientIndex)]);
+    if (button) {
+      const reference = rows[Number($("papila-reference").value)];
+      const neighbor = rows[Number(button.dataset.patientIndex)];
+      $("papila-nearest-card").innerHTML = '<div><h4>Paziente di riferimento</h4>' + card(reference) + '</div><div><h4>Paziente vicino</h4>' + card(neighbor) + '</div>';
+    }
   });
   setup();
 })();
