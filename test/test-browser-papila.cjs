@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const {chromium} = require("playwright");
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.PAPILA_CHROMIUM_PATH ? {executablePath:process.env.PAPILA_CHROMIUM_PATH} : {});
   try {
     const page = await browser.newPage();
     const errors = [];
@@ -34,13 +34,21 @@ const {chromium} = require("playwright");
     await page.locator('.papila-assignment[data-key="Age_OS"]').selectOption("Age");
     await page.locator("#papila-confirm-blocks").click();
     await page.locator("#papila-confirm-scaling").click();
-    assert.ok(await page.locator("#papila-measures .papila-answer").count()>=4);
-    let numericAnswers=0;
-    for (const answer of await page.locator(".papila-answer").all()) {
-      const values=await answer.locator("option").evaluateAll(options=>options.map(option=>option.value));
-      if (values.includes("euclidean")) await answer.selectOption(numericAnswers++===0 ? "manhattan" : "euclidean");
-      else await answer.selectOption("hamming");
+    assert.match(await page.locator("#papila-question-progress").innerText(),/Blocco 1/);
+    await page.locator("#papila-question-skip").click();
+    assert.match(await page.locator("#papila-question-progress").innerText(),/Blocco 2/);
+    await page.locator("#papila-question-back").click();
+    assert.match(await page.locator("#papila-question-progress").innerText(),/Blocco 1/);
+    let numericAnswers=0, answered=0;
+    while (!await page.locator("#papila-start").isVisible()) {
+      const options=page.locator("#papila-measures .papila-answer");
+      if (!await options.count()) { await page.locator("#papila-question-continue").click(); continue; }
+      const title=await page.locator("#papila-measures h4").innerText();
+      const choice=/assenze/i.test(title) ? "yes" : /più caratteristiche/i.test(title) ? "together" : numericAnswers++ % 2 ? "amplify" : "linear";
+      await page.locator('.papila-answer[data-answer="'+choice+'"]').click();
+      answered++;
     }
+    assert.ok(answered>=4);
     await page.locator("#papila-start").click();
     assert.equal(await page.locator(".candidate-card").count(),3);
     assert.equal(await page.locator(".candidate-card img").count(),6);
@@ -55,8 +63,21 @@ const {chromium} = require("playwright");
     assert.ok(await page.locator("#papila-weights tr").count()>=4);
     assert.match(await page.locator("#papila-weights").innerText(),/Manhattan|Euclidea/);
     assert.equal(await page.locator("#papila-nearest li").count(),10);
+    await page.locator("#papila-neighbor-count").fill("20");
+    assert.equal(await page.locator("#papila-nearest li").count(),20);
     await page.locator("#papila-nearest li button").first().click();
-    assert.equal(await page.locator("#papila-nearest-card .candidate-card").count(),1);
+    assert.equal(await page.locator("#papila-nearest-card .candidate-card").count(),2,JSON.stringify({html:await page.locator("#papila-nearest-card").innerHTML(),errors}));
+    const reference=await page.locator("#papila-reference option:checked").innerText();
+    assert.match(await page.locator("#papila-nearest-card > div").first().innerText(),new RegExp(reference));
+    await page.locator("#papila-reference").selectOption("1");
+    assert.equal(await page.locator("#papila-nearest-card .candidate-card").count(),0);
+    const download=await Promise.all([page.waitForEvent("download"),page.locator("#papila-download-ranks").click()]).then(([file])=>file);
+    const fs=require("node:fs");
+    const csv=fs.readFileSync(await download.path(),"utf8").replace(/^\uFEFF/,"").trim().split(/\r?\n/);
+    const count=await page.locator("#papila-reference option").count();
+    assert.equal(csv.length,count+1);
+    assert.equal(csv[0].split(",").length,count+1);
+    assert.equal(csv[1].split(",").length,count+1);
     assert.deepEqual(errors,[]);
     console.log("Linnerud conservato; percorso PAPILA verificato in Chromium.");
   } finally { await browser.close(); }
