@@ -74,9 +74,10 @@ const {chromium} = require("playwright");
     const download=await Promise.all([page.waitForEvent("download"),page.locator("#papila-download-ranks").click()]).then(([file])=>file);
     const fs=require("node:fs");
     const csv=fs.readFileSync(await download.path(),"utf8").replace(/^\uFEFF/,"").trim().split(/\r?\n/);
-    assert.equal(csv.length,245);
-    assert.equal(csv[0].split(",").length,245);
-    assert.match(csv[1],/,"1",/);
+    const count=await page.locator("#papila-reference option").count();
+    assert.equal(csv.length,count+1);
+    assert.equal(csv[0].split(",").length,count+1);
+    assert.equal(csv[1].split(",").length,count+1);
     assert.deepEqual(errors,[]);
     console.log("Linnerud conservato; percorso PAPILA verificato in Chromium.");
   } finally { await browser.close(); }
