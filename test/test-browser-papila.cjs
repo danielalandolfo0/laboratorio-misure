@@ -66,7 +66,7 @@ const {chromium} = require("playwright");
     await page.locator("#papila-neighbor-count").fill("20");
     assert.equal(await page.locator("#papila-nearest li").count(),20);
     await page.locator("#papila-nearest li button").first().click();
-    assert.equal(await page.locator("#papila-nearest-card .candidate-card").count(),2);
+    assert.equal(await page.locator("#papila-nearest-card .candidate-card").count(),2,JSON.stringify({html:await page.locator("#papila-nearest-card").innerHTML(),errors}));
     const reference=await page.locator("#papila-reference option:checked").innerText();
     assert.match(await page.locator("#papila-nearest-card > div").first().innerText(),new RegExp(reference));
     await page.locator("#papila-reference").selectOption("1");
