@@ -4498,3 +4498,3012 @@ def _categorie_nominali_gower(
         )
     configurazioni = interpretazione.get("dissimilaritaCategorieGower") or {}
     if not isinstance(configurazioni, dict):
+        raise ValueError("La configurazione delle dissimilarità categoriali non è valida.")
+    configurazione = configurazioni.get(nome)
+    etichette = [None if v is ASSENZA_GOWER else v for v in categorie]
+    if not isinstance(configurazione, dict) or configurazione.get("livelli") != etichette:
+        raise ValueError(
+            f"Per “{nome}” completa la tabella delle dissimilarità fra "
+            "tutte le categorie osservate, compresa l'eventuale assenza confermata."
+        )
+    coppie = configurazione.get("coppie")
+    if not isinstance(coppie, dict):
+        raise ValueError(f"Per “{nome}” manca la tabella delle dissimilarità.")
+    richieste = {
+        f"{i}:{j}" for i in range(len(categorie))
+        for j in range(i + 1, len(categorie))
+    }
+    if set(coppie) != richieste:
+        raise ValueError(
+            f"Per “{nome}” assegna una dissimilarità a ogni coppia distinta "
+            "di categorie, senza valori mancanti o aggiuntivi."
+        )
+    risultato: dict[frozenset[Any], float] = {}
+    for i in range(len(categorie)):
+        for j in range(i + 1, len(categorie)):
+            chiave = f"{i}:{j}"
+            testo = coppie[chiave]
+            try:
+                valore = float(str(testo).strip().replace(",", "."))
+            except (TypeError, ValueError):
+                raise ValueError(
+                    f"Per “{nome}” il confronto {etichette[i]}–{etichette[j]} "
+                    "deve essere un numero compreso tra 0 e 1."
+                ) from None
+            if not math.isfinite(valore) or not 0 <= valore <= 1:
+                raise ValueError(
+                    f"Per “{nome}” il confronto {etichette[i]}–{etichette[j]} "
+                    "deve essere finito e compreso tra 0 e 1."
+                )
+            risultato[frozenset((categorie[i], categorie[j]))] = valore
+    return risultato
+
+
+def _posizioni_ordinali_gower(
+    nome: str,
+    livelli: list[Any],
+    interpretazione: dict[str, Any],
+) -> dict[Any, float]:
+    """Scala cumulativa con incrementi positivi, sempre in [0,1]."""
+    modi = interpretazione.get("modalitaIntervalliGower") or {}
+    if not isinstance(modi, dict):
+        raise ValueError("Le modalità dei livelli ordinali non sono valide.")
+    modalita = modi.get(nome, "equidistanti")
+    if modalita == "equidistanti":
+        return {
+            livello: i / max(1, len(livelli) - 1)
+            for i, livello in enumerate(livelli)
+        }
+    if modalita != "personalizzati":
+        raise ValueError(
+            f"Per “{nome}” scegli livelli equidistanti oppure intervalli personalizzati."
+        )
+    if len(livelli) <= 1:
+        return {livello: 0.0 for livello in livelli}
+    grezzi = interpretazione.get("passiOrdinaliGower") or {}
+    if not isinstance(grezzi, dict):
+        raise ValueError("Gli intervalli ordinali non sono configurati correttamente.")
+    testo = grezzi.get(nome, "")
+    if not isinstance(testo, str) or not testo.strip():
+        raise ValueError(
+            f"Per “{nome}” indica {len(livelli) - 1} ampiezze positive, "
+            "una per ogni intervallo tra livelli consecutivi, separate da ';'."
+        )
+    parti = [v.strip() for v in testo.split(";")]
+    if len(parti) != len(livelli) - 1:
+        raise ValueError(
+            f"Per “{nome}” servono esattamente {len(livelli) - 1} "
+            "ampiezze positive, separate da punto e virgola."
+        )
+    try:
+        incrementi = [float(v.replace(",", ".")) for v in parti]
+    except ValueError:
+        raise ValueError(
+            f"Per “{nome}” le ampiezze devono essere numeri positivi."
+        ) from None
+    if any(not math.isfinite(v) or v <= 0 for v in incrementi):
+        raise ValueError(
+            f"Per “{nome}” gli intervalli tra livelli consecutivi "
+            "devono essere finiti e strettamente positivi."
+        )
+    totale = math.fsum(incrementi)
+    if not math.isfinite(totale) or totale <= 0:
+        raise ValueError(
+            f"Per “{nome}” la somma delle ampiezze non è finita e positiva."
+        )
+    posizioni = {livelli[0]: 0.0}
+    accumulato = 0.0
+    for i, passo in enumerate(incrementi, start=1):
+        accumulato += passo
+        posizioni[livelli[i]] = (
+            1.0 if i == len(livelli) - 1 else accumulato / totale
+        )
+    return posizioni
+
+
+def _metadati_gower(
+    risultato: dict[str, Any],
+    interpretazione: dict[str, Any],
+    percorso: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Prepara tutti i contributi, incluse le colonne costanti con peso positivo."""
+    tabella = risultato["originale"]
+    analisi_per_nome = {colonna["nome"]: colonna for colonna in risultato["colonne"]}
+    profili = {profilo["nome"]: profilo for profilo in risultato["questionario"]["colonne"]}
+    risposte = interpretazione.get("colonne", {})
+    robusta = percorso["metodo"].startswith("Dissimilarità di Gower robusta")
+    righe_outlier = interpretazione.get("righeOutlierGower") or {}
+    if not isinstance(righe_outlier, dict):
+        raise ValueError("La selezione delle righe anomale per Gower non e' valida.")
+    numero_zeri_esclusi = 0
+    pesi_configurati = interpretazione.get("pesiGower") or {}
+    if not isinstance(pesi_configurati, dict):
+        raise ValueError("I pesi di Gower devono essere specificati per colonna.")
+    metadati: list[dict[str, Any]] = []
+
+    for nome in percorso["colonne"]:
+        grezzi = [riga[tabella["intestazioni"].index(nome)] for riga in tabella["righe"]]
+        ruolo = risposte.get(nome, {}).get("ruolo", profili[nome]["ruoloSuggerito"])
+        analisi = analisi_per_nome[nome]
+        try:
+            peso = float(str(pesi_configurati.get(nome, "1")).strip().replace(",", "."))
+        except (ValueError, TypeError):
+            raise ValueError(f"Il peso Gower della colonna “{nome}” deve essere positivo.")
+        if not math.isfinite(peso) or peso <= 0:
+            raise ValueError(
+                f"Il peso Gower della colonna “{nome}” deve essere strettamente positivo."
+            )
+        politica = _politica_mancanti_gower(
+            nome, ruolo, any(mancante(v) for v in grezzi), interpretazione
+        )
+        asimmetrica = ruolo == "presenza" and (
+            (interpretazione.get("zeriCondivisiPerColonna") or {}).get(
+                nome, interpretazione.get("zeriCondivisi")
+            ) == "no"
+        )
+        if ruolo in {"presenza", "binaria"}:
+            if ruolo == "presenza" and (
+                (interpretazione.get("zeriCondivisiPerColonna") or {}).get(
+                    nome, interpretazione.get("zeriCondivisi")
+                ) not in {"si", "no"}
+            ):
+                raise ValueError(
+                    f"Per la colonna “{nome}” conferma se contano le assenze condivise."
+                )
+            codifiche_binarie = (
+                [
+                    "0" if mancante(v) and _stato_mancante_dichiarato(
+                        v, nome, interpretazione
+                    ) == "assenza"
+                    else "" if mancante(v) else v
+                    for v in grezzi
+                ] if politica == "codifiche" else grezzi
+            )
+            forza_binario = politica == "codifiche" and any(
+                mancante(v) and _stato_mancante_dichiarato(
+                    v, nome, interpretazione
+                ) == "assenza" for v in grezzi
+            )
+            valori = _valori_binari_gower(
+                codifiche_binarie, nome, ruolo,
+                "escludi" if politica == "codifiche" else politica,
+                interpretazione, asimmetrica, forza_decodifica=forza_binario,
+            )
+            tipo, scala, limita = "nominale", None, False
+        elif ruolo == "quantita":
+            if politica == "codifiche":
+                for v in grezzi:
+                    if (mancante(v) and _stato_mancante_dichiarato(
+                        v, nome, interpretazione
+                    ) == "assenza"):
+                        raise ValueError(
+                            f"Per “{nome}” l'assenza non diventa zero numerico: "
+                            "indica un valore realmente misurato nel CSV oppure "
+                            "cambia la codifica del marcatore."
+                        )
+            numeri = [leggi_numero(v, tabella["separatore"]) for v in grezzi]
+            if any(v is INVALIDO for v in numeri):
+                raise ValueError(f"La colonna “{nome}” contiene quantità non numeriche.")
+            valori = [
+                0.0 if v is None and politica == "zero" else v
+                for v in numeri
+            ]
+            osservati = [float(v) for v in valori if v is not None]
+            intervallo = max(osservati) - min(osservati) if osservati else 0.0
+            if robusta:
+                # La decisione e' sempre esplicita e specifica per colonna.
+                # I numeri sono indici di riga nel CSV, a partire da 1,
+                # esclusi soltanto dalla STIMA della scala, non dalla matrice.
+                grezzo_esclusi = righe_outlier.get(nome, "")
+                if not isinstance(grezzo_esclusi, str):
+                    raise ValueError(
+                        f"Per la colonna “{nome}” indica i numeri delle righe "
+                        "anomale separati da punto e virgola."
+                    )
+                parti = [v for v in re.split(r"[;,\s]+", grezzo_esclusi.strip()) if v]
+                if any(not v.isdigit() or int(v) < 1 or int(v) > len(grezzi) for v in parti):
+                    raise ValueError(
+                        f"Per “{nome}” le righe anomale devono essere numeri "
+                        f"interi compresi tra 1 e {len(grezzi)}."
+                    )
+                esclusi = {int(v) - 1 for v in parti}
+                non_anomali = [
+                    float(v) for indice, v in enumerate(valori)
+                    if v is not None and indice not in esclusi
+                ]
+                numero_zeri_esclusi += len(esclusi)
+                if intervallo > 0 and (
+                    len(non_anomali) < 2 or max(non_anomali) == min(non_anomali)
+                ):
+                    raise ValueError(
+                        f"Per “{nome}” la scala robusta non e' definibile: "
+                        "le righe non anomale devono includere almeno due "
+                        "valori distinti. Rivedi gli outlier oppure scegli Gower classica."
+                    )
+                scala = max(non_anomali) - min(non_anomali) if non_anomali else 0.0
+            else:
+                scala = intervallo
+            tipo, limita = "numerica", robusta
+        elif ruolo == "data":
+            valori = [_leggi_data(v) for v in grezzi]
+            osservati = sorted({v for v in valori if v is not None})
+            if interpretazione.get("usoDate") == "ordine":
+                posizioni = {v: i / max(1, len(osservati) - 1) for i, v in enumerate(osservati)}
+                valori = [None if v is None else posizioni[v] for v in valori]
+                scala = 1.0
+            else:
+                scala = osservati[-1] - osservati[0] if osservati else 0.0
+            tipo, limita = "numerica", False
+        elif ruolo == "livello":
+            risposta = (interpretazione.get("ordinePerColonna") or {}).get(
+                nome, interpretazione.get("ordineLivelli")
+            )
+            if risposta not in {"si", "no"}:
+                raise ValueError(f"Conferma se la colonna “{nome}” è ordinata.")
+            if risposta == "no":
+                valori = [None if mancante(v) else str(v).strip() for v in grezzi]
+                tipo, scala, limita = "nominale", None, False
+            else:
+                osservati = [str(v).strip() for v in grezzi if not mancante(v)]
+                numeri = [leggi_numero(v, tabella["separatore"]) for v in osservati]
+                if all(v is not INVALIDO and v is not None for v in numeri):
+                    livelli = sorted({float(v) for v in numeri})
+                    mappa = _posizioni_ordinali_gower(nome, livelli, interpretazione)
+                    valori = [
+                        None if mancante(v) else mappa[float(leggi_numero(v, tabella["separatore"]))]
+                        for v in grezzi
+                    ]
+                else:
+                    testo_ordine = (interpretazione.get("ordiniLivelliGower") or {}).get(nome, "")
+                    livelli = [val.strip() for val in testo_ordine.split(";") if val.strip()]
+                    if len(set(livelli)) != len(livelli) or set(livelli) != set(osservati):
+                        raise ValueError(
+                            f"Specifica per “{nome}” tutti e soli i livelli in ordine, "
+                            "separati da punto e virgola."
+                        )
+                    mappa = _posizioni_ordinali_gower(nome, livelli, interpretazione)
+                    valori = [None if mancante(v) else mappa[str(v).strip()] for v in grezzi]
+                tipo, scala, limita = "numerica", 1.0, False
+        else:
+            valori = [
+                ASSENZA_GOWER if mancante(v) and (
+                    politica == "assenza" or (
+                        politica == "codifiche"
+                        and _stato_mancante_dichiarato(v, nome, interpretazione) == "assenza"
+                    )
+                ) else
+                None if mancante(v) else str(v).strip()
+                for v in grezzi
+            ]
+            tipo, scala, limita = "nominale", None, False
+
+        distanze_nominali = (
+            _categorie_nominali_gower(nome, valori, interpretazione)
+            if tipo == "nominale" and ruolo in {"categoria", "livello"}
+            else None
+        )
+
+        # Decisioni 7 e 19: una colonna costante resta nel denominatore
+        # per ogni coppia in cui e' effettivamente osservata, con distanza zero.
+        # Una colonna interamente mancante NON e' una costante osservata.
+        distinti = {v for v in valori if v is not None}
+        metadati.append({
+            "nome": nome, "tipo": tipo, "valori": valori, "scala": scala,
+            "limita": limita, "asimmetrica": asimmetrica, "peso": peso,
+            "costante": len(distinti) == 1,
+            "politicaMancanti": politica,
+            "distanzeNominali": distanze_nominali,
+        })
+
+    if robusta and not numero_zeri_esclusi:
+        raise ValueError(
+            "Per Gower robusta seleziona esplicitamente le righe anomale "
+            "da escludere dalla stima della scala in almeno una colonna quantitativa; "
+            "in alternativa scegli Gower classica."
+        )
+    if not metadati:
+        raise ValueError("Nessuna caratteristica e' stata inclusa nel confronto Gower.")
+    return metadati
+
+
+def _media_pesata_stabile(
+    termini: list[tuple[float, float]],
+) -> float | None:
+    """Media con pesi finiti positivi, senza overflow del denominatore.
+
+    w/max(w) preserva il rapporto tra i pesi in aritmetica reale.
+    Un termine di peso positivo e distanza zero resta nel denominatore.
+    None indica esclusivamente l'assenza di TUTTI i contributi.
+    """
+    if not termini:
+        return None
+    if any(not math.isfinite(w) or w <= 0 for w, _ in termini):
+        raise ValueError("Ogni contributo richiede un peso finito strettamente positivo.")
+    if any(not math.isfinite(d) for _, d in termini):
+        raise ValueError("Ogni contributo deve avere una dissimilarita' finita.")
+    massimo = max(w for w, _ in termini)
+    relativi = [w / massimo for w, _ in termini]
+    totale = math.fsum(relativi)
+    if totale <= 0:
+        raise ValueError("La somma dei pesi positivi non e' rappresentabile.")
+    return math.fsum(r * d for r, (_, d) in zip(relativi, termini)) / totale
+
+
+def calcola_matrice_gower(risultato: dict[str, Any], interpretazione: dict[str, Any]) -> dict[str, Any]:
+    piano = crea_piano_confronto(risultato, interpretazione)
+    if not piano["completo"]:
+        raise ValueError("Completa le informazioni richieste prima di calcolare la matrice.")
+    percorsi = [percorso for percorso in piano["percorsi"] if percorso["tipo"] == "gower"]
+    if not percorsi:
+        raise ValueError("Il piano non contiene un percorso di Gower.")
+    percorso = percorsi[0]
+    metadati = _metadati_gower(risultato, interpretazione, percorso)
+    n = len(risultato["originale"]["righe"])
+    matrice: list[list[float | None]] = [[0.0 for _ in range(n)] for _ in range(n)]
+
+    for i in range(n):
+        for k in range(i + 1, n):
+            contributi_validi: list[tuple[float, float]] = []
+            assenze_condivise_osservate = False
+            for variabile in metadati:
+                a = variabile["valori"][i]
+                b = variabile["valori"][k]
+                if a is None or b is None:
+                    continue
+                if variabile.get("costante"):
+                    # Perfino una presenza sempre assente e' un blocco costante
+                    # confermato: il suo contributo e' nullo ma il peso rimane.
+                    contributo = 0.0
+                elif variabile["tipo"] == "nominale":
+                    if variabile.get("asimmetrica") and float(a) == 0 and float(b) == 0:
+                        # Nessun peso positivo per una co-assenza isolata in
+                        # Gower; ma se entrambi gli insiemi di presenze sono
+                        # vuoti, la convenzione Jaccard della decisione 36
+                        # attribuisce distanza zero, non valore mancante.
+                        assenze_condivise_osservate = True
+                        continue
+                    if a == b:
+                        contributo = 0.0
+                    elif variabile.get("distanzeNominali") is not None:
+                        contributo = variabile["distanzeNominali"][frozenset((a, b))]
+                    else:
+                        contributo = 1.0
+                else:
+                    scala = variabile["scala"]
+                    contributo = 0.0 if scala == 0 else abs(float(a) - float(b)) / scala
+                    if variabile.get("limita"):
+                        contributo = min(contributo, 1.0)
+                contributi_validi.append((variabile["peso"], contributo))
+            distanza = _media_pesata_stabile(contributi_validi)
+            if distanza is None and assenze_condivise_osservate:
+                distanza = 0.0
+            matrice[i][k] = distanza
+            matrice[k][i] = distanza
+
+    etichette = _etichette_righe(risultato, interpretazione)
+    righe_csv = [[etichetta, *riga] for etichetta, riga in zip(etichette, matrice)]
+    nota = (
+        "Per le quantita', Gower robusta usa il massimo scarto tra i valori "
+        "confermati non anomali, con contributi limitati a 1; le righe anomale "
+        "rimangono nella matrice."
+        if percorso["metodo"].startswith("Dissimilarità di Gower robusta")
+        else "Per le quantità, Gower classica divide lo scarto per l’intervallo osservato."
+    )
+    costanti = [v["nome"] for v in metadati if v["costante"]]
+    if costanti:
+        nota += " Colonne costanti mantenute con peso positivo e dissimilarita' zero: " + ", ".join(costanti) + "."
+    personalizzate = [
+        v["nome"] for v in metadati if v.get("distanzeNominali") is not None
+    ]
+    if personalizzate:
+        nota += (
+            " Categorie con dissimilarità personalizzate: "
+            + ", ".join(personalizzate)
+            + ". Dati simmetrici in [0,1], diagonale nulla; "
+            "non è garantita la disuguaglianza triangolare."
+        )
+    ordinali_personalizzati = [
+        v["nome"] for v in metadati
+        if (interpretazione.get("modalitaIntervalliGower") or {}).get(v["nome"])
+        == "personalizzati"
+    ]
+    if ordinali_personalizzati:
+        nota += (
+            " Livelli ordinali con intervalli personalizzati: "
+            + ", ".join(ordinali_personalizzati)
+            + ". Gli scarti sono differenze di posizioni cumulative normalizzate."
+        )
+    nota += " I pesi positivi sono applicati sia al numeratore sia al denominatore."
+    return {
+        "metodo": percorso["metodo"], "colonne": percorso["colonne"],
+        "etichette": etichette, "matrice": matrice,
+        "indiciRighe": list(range(n)), "limiteAggregazione": 1.0,
+        "csv": crea_csv(["Riga", *etichette], righe_csv), "nota": nota,
+    }
+
+
+def _trasforma_per_percorso(
+    valore: Any,
+    analisi: dict[str, Any],
+    metodo: str,
+) -> float | None:
+    """Applica esattamente la trasformazione dichiarata nel piano numerico."""
+    numero = leggi_numero(valore, analisi["separatore"])
+    if numero is None:
+        return None
+    if numero is INVALIDO:
+        raise ValueError(f"La colonna “{analisi['nome']}” contiene valori non numerici.")
+    numero = float(numero)
+    stats = analisi.get("statistiche", {})
+    if metodo in {"nessuno", "originale"}:
+        return numero
+    if metodo == "costante" or (
+        stats.get("deviazione") == 0 and metodo not in {"log", "log1p"}
+    ):
+        return 0.0
+    if metodo == "zscore":
+        return (numero - stats["media"]) / stats["deviazione"]
+    if metodo == "robusto":
+        if stats.get("iqr", 0) == 0:
+            raise ValueError(f"La scala robusta non è definita per la colonna “{analisi['nome']}”.")
+        return (numero - stats["mediana"]) / stats["iqr"]
+    if metodo == "minmax":
+        ampiezza = stats["massimo"] - stats["minimo"]
+        return 0.0 if ampiezza == 0 else (numero - stats["minimo"]) / ampiezza
+    if metodo == "maxabs":
+        return 0.0 if stats.get("massimoAssoluto", 0) == 0 else numero / stats["massimoAssoluto"]
+    if metodo == "log":
+        if numero <= 0:
+            raise ValueError(
+                f"La trasformazione log(x) richiede valori strettamente positivi "
+                f"(x>0) nella colonna “{analisi['nome']}”. "
+                "La trasformazione non aggiunge costanti implicite."
+            )
+        return math.log(numero)
+    if metodo == "log1p":
+        if numero < 0:
+            raise ValueError(
+                f"La trasformazione log(1+x) richiede numeri non negativi "
+                f"nella colonna “{analisi['nome']}”."
+            )
+        return math.log1p(numero)
+    raise ValueError(f"Trasformazione numerica non riconosciuta: {metodo}.")
+
+
+def _righe_numeriche_per_percorso(
+    risultato: dict[str, Any],
+    percorso: dict[str, Any],
+) -> tuple[list[list[float]], list[int]]:
+    """Applica esclusioni, imputazioni e trasformazioni dichiarate nel piano."""
+    nomi = percorso["colonne"]
+    tabella = risultato["originale"]
+    analisi_per_nome = {colonna["nome"]: colonna for colonna in risultato["colonne"]}
+    indici = [tabella["intestazioni"].index(nome) for nome in nomi]
+    metodi = {
+        passo["colonna"]: passo["metodo"]
+        for passo in percorso["preelaborazione"]["passi"]
+    }
+    strategie = percorso.get("mancanti", {}).get("perColonna", {})
+    righe_numeriche: list[list[float | None]] = []
+    indici_usati: list[int] = []
+
+    for indice_riga, riga in enumerate(tabella["righe"]):
+        if any(
+            mancante(riga[indice]) and strategie.get(nome) == "escludi_riga"
+            for nome, indice in zip(nomi, indici)
+        ):
+            continue
+        vettore: list[float | None] = []
+        for nome, indice in zip(nomi, indici):
+            grezzo: Any = riga[indice]
+            if mancante(grezzo):
+                strategia = strategie.get(nome, "")
+                stats = analisi_per_nome[nome].get("statistiche", {})
+                if strategia == "imputa_mediana":
+                    grezzo = stats.get("mediana")
+                elif strategia == "imputa_media":
+                    grezzo = stats.get("media")
+                elif strategia == "zero":
+                    grezzo = 0.0
+                elif strategia == "pairwise":
+                    vettore.append(None)
+                    continue
+                else:
+                    raise ValueError(
+                        f"Scegli come trattare il valore mancante nella colonna “{nome}”."
+                    )
+            valore = _trasforma_per_percorso(
+                grezzo, analisi_per_nome[nome], metodi.get(nome, "nessuno")
+            )
+            if valore is None:
+                raise ValueError(
+                    f"Il valore mancante nella colonna “{nome}” non è stato risolto."
+                )
+            vettore.append(valore)
+        righe_numeriche.append(vettore)
+        indici_usati.append(indice_riga)
+
+    if len(righe_numeriche) < 2:
+        raise ValueError(
+            "Dopo la gestione dei mancanti restano meno di due righe confrontabili."
+        )
+    return righe_numeriche, indici_usati
+
+
+def _cholesky(matrice: list[list[float]]) -> list[list[float]]:
+    p = len(matrice)
+    scala = max((abs(v) for riga in matrice for v in riga), default=1.0)
+    tolleranza = scala * 1e-12
+    l = [[0.0] * p for _ in range(p)]
+    for i in range(p):
+        for j in range(i + 1):
+            somma = matrice[i][j] - sum(l[i][k] * l[j][k] for k in range(j))
+            if i == j:
+                if somma <= tolleranza:
+                    raise ValueError("La matrice di covarianza non è definita positiva.")
+                l[i][j] = math.sqrt(somma)
+            else:
+                l[i][j] = somma / l[j][j]
+    return l
+
+
+def _covarianza(
+    righe: list[list[float]], richiede_rango_pieno: bool = True,
+) -> list[list[float]]:
+    n = len(righe)
+    if n < 2 or not righe or not righe[0]:
+        raise ValueError("La covarianza richiede almeno due righe complete e una colonna.")
+    p = len(righe[0])
+    if any(len(riga) != p or any(not math.isfinite(v) for v in riga) for riga in righe):
+        raise ValueError("La covarianza richiede vettori completi e finiti.")
+    if richiede_rango_pieno and n <= p:
+        raise ValueError("Per Mahalanobis classica servono più righe complete delle colonne.")
+    medie = [sum(riga[j] for riga in righe) / n for j in range(p)]
+    return [[
+        sum((riga[j] - medie[j]) * (riga[k] - medie[k]) for riga in righe) / (n - 1)
+        for k in range(p)
+    ] for j in range(p)]
+
+
+
+
+def _spettro_covarianza(matrice: list[list[float]]) -> list[tuple[float, list[float]]]:
+    """Autovalori e autovettori ortonormali di una matrice simmetrica, via Jacobi.
+
+    Non sostituisce gli autovalori minimi con numeri positivi: l'eventuale
+    troncamento è separato e dipende dalla soglia dichiarata dall'utente.
+    """
+    n = len(matrice)
+    if not 1 <= n <= 60 or any(len(riga) != n for riga in matrice):
+        raise ValueError("La pseudoinversa supporta da 1 a 60 coordinate numeriche.")
+    a = [[float(v) for v in riga] for riga in matrice]
+    if any(not math.isfinite(v) for riga in a for v in riga):
+        raise ValueError("La covarianza contiene valori non finiti.")
+    scala = max(abs(v) for riga in a for v in riga)
+    if any(abs(a[i][j] - a[j][i]) > 1e-12 * scala
+           for i in range(n) for j in range(i)):
+        raise ValueError("La covarianza non è simmetrica.")
+    if scala == 0:
+        return [(0.0, [float(i == j) for i in range(n)]) for j in range(n)]
+    v = [[float(i == j) for j in range(n)] for i in range(n)]
+    for _ in range(60 * n * n):
+        pivot = max(((abs(a[i][j]), i, j) for i in range(n)
+                     for j in range(i + 1, n)), default=(0.0, 0, 0))
+        off, i, j = pivot
+        if off <= scala * 1e-14:
+            break
+        alpha = a[i][i]
+        beta = a[j][j]
+        tau = (beta - alpha) / (2.0 * a[i][j])
+        t = (1.0 if tau >= 0 else -1.0) / (abs(tau) + math.hypot(1.0, tau))
+        c = 1.0 / math.hypot(1.0, t)
+        s = t * c
+        a[i][i] = alpha - t * a[i][j]
+        a[j][j] = beta + t * a[i][j]
+        a[i][j] = a[j][i] = 0.0
+        for k in range(n):
+            if k != i and k != j:
+                aki, akj = a[k][i], a[k][j]
+                a[k][i] = a[i][k] = c * aki - s * akj
+                a[k][j] = a[j][k] = s * aki + c * akj
+            vki, vkj = v[k][i], v[k][j]
+            v[k][i] = c * vki - s * vkj
+            v[k][j] = s * vki + c * vkj
+    else:
+        raise ValueError("La diagonalizzazione della covarianza non è convergente.")
+    autovalori = [(a[j][j], [v[i][j] for i in range(n)]) for j in range(n)]
+    limite = max(1e-12 * scala, 0.0)
+    if any(valore < -limite for valore, _ in autovalori):
+        raise ValueError("La covarianza ha autovalori negativi oltre la tolleranza numerica.")
+    return [(max(0.0, valore), vec) for valore, vec in autovalori]
+
+
+def _prepara_covarianza_mahalanobis(
+    righe: list[list[float]], id_misura: str, parametri: dict[str, Any],
+) -> dict[str, Any]:
+    """Prepara una sola matrice di covarianza su righe complete.
+
+    Sλ = S + λI, λ > 0 (λ nelle unità quadratiche dei valori originali).
+    S+ = V diag(1/μj per μj > ε μmax, 0 altrimenti) V^T.
+    Nessuna delle due opzioni è scelta implicitamente.
+    """
+    if id_misura not in {"mahalanobis", "mahalanobis_ridge", "mahalanobis_pinv"}:
+        raise ValueError("Variante di Mahalanobis non riconosciuta.")
+    cov = _covarianza(righe, richiede_rango_pieno=id_misura == "mahalanobis")
+    n = len(cov)
+    if id_misura == "mahalanobis_pinv":
+        tol = float(parametri["tolleranzaRelativa"])
+        if not math.isfinite(tol) or not 1e-12 <= tol <= 0.1:
+            raise ValueError("La soglia relativa per la pseudoinversa non è valida.")
+        spettro = _spettro_covarianza(cov)
+        massimo = max(valore for valore, _ in spettro)
+        selezionati = [(valore, v) for valore, v in spettro
+                       if massimo > 0 and valore > tol * massimo]
+        return {
+            "autodirezioni": selezionati,
+            "rangoEffettivo": len(selezionati),
+            "dimensione": n,
+            "tolleranzaRelativa": tol,
+            "numeroRigheCovarianza": len(righe),
+        }
+    if id_misura == "mahalanobis_ridge":
+        lam = float(parametri["lambda"])
+        if not math.isfinite(lam) or lam <= 0:
+            raise ValueError("La regolarizzazione richiede λ finito e strettamente positivo.")
+        cov = [[v + (lam if i == j else 0.0) for j, v in enumerate(riga)]
+               for i, riga in enumerate(cov)]
+        inversa = _inversa_gauss_jordan(cov)
+        if inversa is None:
+            raise ValueError("La regolarizzazione è numericamente troppo piccola: aumenta λ.")
+        cond = _norma_infinito_matrice(cov) * _norma_infinito_matrice(inversa)
+        if not math.isfinite(cond) or cond > 1e8:
+            raise ValueError(
+                "La covarianza regolarizzata resta mal condizionata: "
+                "aumenta λ oppure modifica le colonne."
+            )
+        return {
+            "cholesky": _cholesky(cov),
+            "lambda": lam,
+            "condizionamento": cond,
+            "dimensione": n,
+            "numeroRigheCovarianza": len(righe),
+        }
+    return {
+        "cholesky": _cholesky(cov),
+        "dimensione": n,
+        "numeroRigheCovarianza": len(righe),
+    }
+
+
+def _distanza_coordinate_comuni(
+    x: list[float | None],
+    y: list[float | None],
+    id_misura: str,
+    parametri: dict[str, Any],
+) -> float | None:
+    """Confronta SOLO coordinate osservate da entrambe le righe.
+
+    Minkowski (anche euclidea e Manhattan) usa
+        (sum_{l in O} a_l |x_l-y_l|^q / sum_{l in O} a_l)^(1/q).
+    Le coordinate non osservate non contribuiscono e i pesi non si
+    redistribuiscono su indici differenti. Con O vuoto: None.
+    """
+    if len(x) != len(y):
+        raise ValueError("I vettori devono avere la stessa dimensione.")
+    supportate = {
+        "euclidean", "manhattan", "minkowski", "weighted_minkowski",
+        "chebyshev", "weighted_chebyshev",
+    }
+    if id_misura not in supportate:
+        raise ValueError(
+            f"Il confronto pairwise non e' disponibile per la misura {id_misura}."
+        )
+    pesata = id_misura in {"weighted_minkowski", "weighted_chebyshev"}
+    if pesata:
+        pesi = [float(v) for v in parametri.get("pesi", [])]
+        if len(pesi) != len(x) or any(not math.isfinite(v) or v <= 0 for v in pesi):
+            raise ValueError("Occorre un peso finito e strettamente positivo per coordinata.")
+    else:
+        pesi = [1.0] * len(x)
+    comuni = [i for i, (a, b) in enumerate(zip(x, y))
+              if a is not None and b is not None]
+    if not comuni:
+        return None
+    if any(not math.isfinite(float(x[i])) or not math.isfinite(float(y[i]))
+           for i in comuni):
+        raise ValueError("Le coordinate comuni devono essere numeri finiti.")
+    scarti = [abs(float(x[i]) - float(y[i])) for i in comuni]
+    if any(not math.isfinite(d) for d in scarti):
+        raise ValueError(
+            "Uno scarto numerico supera l'intervallo rappresentabile: "
+            "verifica la scala dei valori prima del confronto."
+        )
+    if id_misura in {"chebyshev", "weighted_chebyshev"}:
+        risultato = max(pesi[i] * d for i, d in zip(comuni, scarti))
+        if not math.isfinite(risultato):
+            raise ValueError("La distanza pesata supera l'intervallo numerico rappresentabile.")
+        return risultato
+    q = (
+        1.0 if id_misura == "manhattan"
+        else 2.0 if id_misura == "euclidean"
+        else float(parametri.get("q", 2))
+    )
+    if not math.isfinite(q) or q < 1:
+        raise ValueError("L'esponente di Minkowski deve essere finito e almeno 1.")
+    massimo_scarto = max(scarti)
+    if massimo_scarto == 0:
+        return 0.0
+    # Log-sum-exp sulla forma omogenea. Evita sia overflow in
+    # somma(w*d^q)/somma(w), sia underflow quando l'unica differenza
+    # non nulla ha peso minuscolo rispetto alle altre coordinate.
+    log_termini = [
+        math.log(pesi[i]) + q * (math.log(d) - math.log(massimo_scarto))
+        for i, d in zip(comuni, scarti) if d > 0
+    ]
+    massimo_log = max(log_termini)
+    log_numeratore = massimo_log + math.log(
+        math.fsum(math.exp(t - massimo_log) for t in log_termini)
+    )
+    massimo_peso = max(pesi[i] for i in comuni)
+    log_denominatore = math.log(massimo_peso) + math.log(
+        math.fsum(pesi[i] / massimo_peso for i in comuni)
+    )
+    risultato = massimo_scarto * math.exp(
+        (log_numeratore - log_denominatore) / q
+    )
+    if not math.isfinite(risultato):
+        raise ValueError("La distanza supera l'intervallo numerico rappresentabile.")
+    return risultato
+
+
+def _norma_minkowski_stabile(
+    scarti: list[float], q: float, pesi: list[float] | None = None,
+) -> float:
+    """(sum_k w_k |dx_k|^q)^(1/q) in scala logaritmica.
+
+    Qui i pesi NON sono normalizzati: una moltiplicazione comune dei
+    pesi altera realmente la norma pesata, a differenza della media
+    usata per aggregare blocchi e coordinate osservate pairwise.
+    """
+    if not math.isfinite(q) or q < 1:
+        raise ValueError("L'esponente di Minkowski deve essere finito e almeno 1.")
+    if pesi is None:
+        pesi = [1.0] * len(scarti)
+    if len(pesi) != len(scarti) or any(
+        not math.isfinite(w) or w <= 0 for w in pesi
+    ):
+        raise ValueError("Occorre un peso finito e strettamente positivo per coordinata.")
+    if any(not math.isfinite(d) or d < 0 for d in scarti):
+        raise ValueError("Gli scarti numerici devono essere finiti e non negativi.")
+    massimo = max(scarti, default=0.0)
+    if massimo == 0:
+        return 0.0
+    log_termini = [
+        math.log(w) + q * (math.log(d) - math.log(massimo))
+        for w, d in zip(pesi, scarti) if d > 0
+    ]
+    massimo_log = max(log_termini)
+    log_somma = massimo_log + math.log(
+        math.fsum(math.exp(valore - massimo_log) for valore in log_termini)
+    )
+    # Evita overflow di d**q, di w*d**q e anche della loro somma.
+    log_risultato = math.log(massimo) + log_somma / q
+    if log_risultato > math.log(sys.float_info.max):
+        raise ValueError("La distanza pesata supera l'intervallo numerico rappresentabile.")
+    risultato = math.exp(log_risultato)
+    if not math.isfinite(risultato):
+        raise ValueError("La distanza pesata supera l'intervallo numerico rappresentabile.")
+    return risultato
+
+
+def _distanza_numerica(
+    x: list[float],
+    y: list[float],
+    id_misura: str,
+    parametri: dict[str, Any],
+    cholesky_covarianza: list[list[float]] | None = None,
+    autodirezioni: list[tuple[float, list[float]]] | None = None,
+) -> float | None:
+    scarti = [abs(a - b) for a, b in zip(x, y)]
+    if id_misura == "manhattan":
+        return sum(scarti)
+    if id_misura == "euclidean":
+        risultato = math.hypot(*scarti)
+        if not math.isfinite(risultato):
+            raise ValueError("La distanza euclidea supera l'intervallo numerico rappresentabile.")
+        return risultato
+    if id_misura == "chebyshev":
+        return max(scarti, default=0.0)
+    if id_misura == "minkowski":
+        return _norma_minkowski_stabile(scarti, float(parametri["q"]))
+    if id_misura == "weighted_minkowski":
+        return _norma_minkowski_stabile(
+            scarti, float(parametri["q"]),
+            [float(peso) for peso in parametri["pesi"]],
+        )
+    if id_misura == "weighted_chebyshev":
+        pesi = [float(peso) for peso in parametri["pesi"]]
+        if len(pesi) != len(scarti) or any(
+            not math.isfinite(w) or w <= 0 for w in pesi
+        ):
+            raise ValueError("Occorre un peso finito e strettamente positivo per coordinata.")
+        risultato = max((peso * scarto for peso, scarto in zip(pesi, scarti)), default=0.0)
+        if not math.isfinite(risultato):
+            raise ValueError("La distanza pesata supera l'intervallo numerico rappresentabile.")
+        return risultato
+    if id_misura == "standardized_euclidean":
+        scale = [float(scala) for scala in parametri["scale"]]
+        if len(scale) != len(scarti) or any(
+            not math.isfinite(scala) or scala <= 0 for scala in scale
+        ):
+            raise ValueError(
+                "L'euclidea standardizzata richiede una scala finita e "
+                "strettamente positiva per ogni coordinata."
+            )
+        return math.sqrt(sum((scarto / scala) ** 2 for scarto, scala in zip(scarti, scale)))
+    if id_misura == "mahalanobis_pinv":
+        if autodirezioni is None:
+            raise ValueError("La pseudoinversa della covarianza non è disponibile.")
+        differenze = [a - b for a, b in zip(x, y)]
+        return math.sqrt(sum(
+            (sum(v * d for v, d in zip(vettore, differenze)) ** 2) / autovalore
+            for autovalore, vettore in autodirezioni
+        ))
+    if id_misura in {"mahalanobis", "mahalanobis_ridge"}:
+        if cholesky_covarianza is None:
+            raise ValueError("La covarianza necessaria per Mahalanobis non è disponibile.")
+        differenze = [a - b for a, b in zip(x, y)]
+        z: list[float] = []
+        for i, differenza in enumerate(differenze):
+            residuo = differenza - sum(cholesky_covarianza[i][k] * z[k] for k in range(i))
+            z.append(residuo / cholesky_covarianza[i][i])
+        return math.sqrt(sum(valore**2 for valore in z))
+    if id_misura == "canberra":
+        # Ogni termine e' omogeneo di grado zero: a una scala
+        # individuale evita l'inf/inf per a e b molto grandi.
+        termini = []
+        for a, b in zip(x, y):
+            scala = max(abs(a), abs(b))
+            if scala == 0:
+                termini.append(0.0)
+            else:
+                aa, bb = a / scala, b / scala
+                termini.append(abs(aa - bb) / (abs(aa) + abs(bb)))
+        return math.fsum(termini)
+    if id_misura == "bray_curtis":
+        # Per vettori non negativi la stessa scala positiva su TUTTE
+        # le coordinate si semplifica nel rapporto. Consente somme
+        # originali > DBL_MAX pur con una distanza finita in [0,1].
+        scala = max((max(abs(a), abs(b)) for a, b in zip(x, y)), default=0.0)
+        if scala == 0:
+            # 0/0 non e' definito dalla formula originale.
+            return 0.0 if parametri.get("doppioZero") == "zero" else None
+        numeratore = math.fsum(abs(a / scala - b / scala) for a, b in zip(x, y))
+        denominatore = math.fsum((a / scala + b / scala) for a, b in zip(x, y))
+        if denominatore == 0:
+            raise ValueError("Il denominatore di Bray–Curtis non è positivo.")
+        return numeratore / denominatore
+    if id_misura == "chi_square":
+        # Riscrive (a-b)^2/(a+b) come scala*diff_rel^2/somma_rel.
+        # La radice si calcola PRIMA dell'accumulo della scala per
+        # evitare overflow di quadrati e somme non rappresentabili.
+        termini = []
+        for a, b in zip(x, y):
+            scala = max(a, b)
+            if scala == 0:
+                continue
+            aa, bb = a / scala, b / scala
+            termine = scala * (aa - bb) ** 2 / (aa + bb)
+            termini.append(termine)
+        massimo = max(termini, default=0.0)
+        if massimo == 0:
+            return 0.0
+        return math.sqrt(massimo) * math.sqrt(
+            math.fsum(termine / massimo for termine in termini)
+        )
+    raise ValueError(f"Misura numerica non riconosciuta: {id_misura}.")
+
+
+def calcola_matrice_numerica(
+    risultato: dict[str, Any],
+    interpretazione: dict[str, Any],
+) -> dict[str, Any]:
+    piano = crea_piano_confronto(risultato, interpretazione)
+    if not piano["completo"]:
+        raise ValueError("Completa le informazioni richieste prima di calcolare la matrice.")
+    percorsi = [percorso for percorso in piano["percorsi"] if percorso["tipo"] == "numerico"]
+    if len(percorsi) != 1:
+        raise ValueError("Il piano non contiene un unico percorso numerico calcolabile.")
+    percorso = percorsi[0]
+    nomi = percorso["colonne"]
+    tabella = risultato["originale"]
+    if len(tabella["righe"]) > 1000:
+        raise ValueError("La matrice completa è limitata a 1000 righe per evitare di bloccare il browser.")
+    analisi_per_nome = {colonna["nome"]: colonna for colonna in risultato["colonne"]}
+    righe_numeriche, indici_usati = _righe_numeriche_per_percorso(risultato, percorso)
+
+    id_misura = percorso["idMisura"]
+    parametri = dict(percorso.get("parametri", {}))
+    if id_misura == "standardized_euclidean":
+        parametri["scale"] = [analisi_per_nome[nome]["statistiche"]["deviazione"] for nome in nomi]
+    fattore_cholesky = None
+    autodirezioni = None
+    diagnostica_covarianza = None
+    if id_misura in {"mahalanobis", "mahalanobis_ridge", "mahalanobis_pinv"}:
+        diagnostica_covarianza = _prepara_covarianza_mahalanobis(
+            righe_numeriche, id_misura, parametri
+        )
+        fattore_cholesky = diagnostica_covarianza.get("cholesky")
+        autodirezioni = diagnostica_covarianza.get("autodirezioni")
+
+    n = len(righe_numeriche)
+    matrice: list[list[float | None]] = [[0.0 for _ in range(n)] for _ in range(n)]
+    usa_pairwise = "pairwise" in percorso.get("mancanti", {}).get("perColonna", {}).values()
+    for i in range(n):
+        for k in range(i + 1, n):
+            distanza = (
+                _distanza_coordinate_comuni(
+                    righe_numeriche[i], righe_numeriche[k], id_misura, parametri
+                ) if usa_pairwise else
+                _distanza_numerica(
+                    righe_numeriche[i], righe_numeriche[k],
+                    id_misura, parametri, fattore_cholesky, autodirezioni
+                )
+            )
+            matrice[i][k] = distanza
+            matrice[k][i] = distanza
+
+    tutte_le_etichette = _etichette_righe(risultato, interpretazione)
+    etichette = [tutte_le_etichette[indice] for indice in indici_usati]
+    righe_csv = [[etichetta, *riga] for etichetta, riga in zip(etichette, matrice)]
+    origine = percorso["preelaborazione"]["etichettaOrigine"].lower()
+    nota = f"Calcolata sulle colonne {', '.join(nomi)} usando {origine}."
+    if percorso["mancanti"]["presenza"]:
+        nota += " " + percorso["mancanti"]["descrizione"]
+        escluse = len(tabella["righe"]) - len(righe_numeriche)
+        if escluse:
+            nota += f" Righe escluse: {escluse}."
+    if id_misura == "bray_curtis" and percorso.get("coppieBrayDoppioZero", 0):
+        nota += (
+            " Convenzione per due vettori nulli: dissimilarità zero "
+            "(contributo definito)." if parametri.get("doppioZero") == "zero" else
+            " Due vettori nulli: confronto non definito, disponibile soltanto "
+            "quando altri blocchi forniscono contributi."
+        )
+    if id_misura == "mahalanobis":
+        nota += " La covarianza empirica considera il pattern con cui le colonne variano insieme; nessuna colonna è stata eliminata."
+    elif id_misura == "mahalanobis_ridge":
+        nota += (
+            " Mahalanobis regolarizzata: Sλ = S + λI, "
+            f"λ = {format(parametri['lambda'], '.12g')}, "
+            f"condizionamento infinito stimato {format(diagnostica_covarianza['condizionamento'], '.6g')}. "
+            "λ è riferito alle unità al quadrato delle coordinate originali."
+        )
+    elif id_misura == "mahalanobis_pinv":
+        nota += (
+            " Mahalanobis con pseudoinversa di Moore–Penrose da "
+            f"{diagnostica_covarianza['numeroRigheCovarianza']} righe complete; "
+            f"rango numerico {diagnostica_covarianza['rangoEffettivo']}/{diagnostica_covarianza['dimensione']}; "
+            f"soglia relativa {format(parametri['tolleranzaRelativa'], '.12g')}. "
+            "Le direzioni con autovalori sotto soglia sono ignorate: "
+            "sullo spazio completo può essere una pseudometrica."
+        )
+    return {
+        "diagnosticaCovarianza": (
+            {chiave: valore for chiave, valore in diagnostica_covarianza.items()
+             if chiave not in {"autodirezioni", "cholesky"}}
+            if diagnostica_covarianza is not None else None
+        ),
+        "metodo": percorso["metodo"], "colonne": nomi,
+        "etichette": etichette, "matrice": matrice,
+        "indiciRighe": indici_usati,
+        "limiteAggregazione": _limite_teorico_percorso(percorso),
+        "csv": crea_csv(["Riga", *etichette], righe_csv), "nota": nota,
+    }
+
+
+def _ranghi_medi(valori: list[float]) -> list[float]:
+    ordinati = sorted(range(len(valori)), key=lambda indice: valori[indice])
+    ranghi = [0.0] * len(valori)
+    posizione = 0
+    while posizione < len(ordinati):
+        fine = posizione + 1
+        while fine < len(ordinati) and valori[ordinati[fine]] == valori[ordinati[posizione]]:
+            fine += 1
+        rango = (posizione + 1 + fine) / 2
+        for indice in ordinati[posizione:fine]:
+            ranghi[indice] = rango
+        posizione = fine
+    return ranghi
+
+
+def _correlazione_pearson(x: list[float], y: list[float]) -> float | None:
+    media_x = sum(x) / len(x)
+    media_y = sum(y) / len(y)
+    centrati_x = [valore - media_x for valore in x]
+    centrati_y = [valore - media_y for valore in y]
+    norma_x = math.sqrt(sum(valore**2 for valore in centrati_x))
+    norma_y = math.sqrt(sum(valore**2 for valore in centrati_y))
+    if norma_x == 0 or norma_y == 0:
+        return None
+    correlazione = sum(a * b for a, b in zip(centrati_x, centrati_y)) / (norma_x * norma_y)
+    return max(-1.0, min(1.0, correlazione))
+
+
+def _levenshtein_normalizzata(a: str, b: str) -> float:
+    if not a and not b:
+        return 0.0
+    precedente = list(range(len(b) + 1))
+    for indice_a, carattere_a in enumerate(a, start=1):
+        corrente = [indice_a]
+        for indice_b, carattere_b in enumerate(b, start=1):
+            corrente.append(min(
+                corrente[-1] + 1,
+                precedente[indice_b] + 1,
+                precedente[indice_b - 1] + (carattere_a != carattere_b),
+            ))
+        precedente = corrente
+    return precedente[-1] / max(len(a), len(b))
+
+
+
+def _damerau_levenshtein_normalizzata(a: str, b: str) -> float:
+    """Damerau–Levenshtein completa, non Optimal String Alignment.
+
+    Il costo minimo è diviso per max(len(a),len(b)). Per due stringhe
+    vuote la dissimilarità è posta a zero, come per Levenshtein.
+    """
+    n, m = len(a), len(b)
+    if not max(n, m):
+        return 0.0
+    infinito = n + m
+    matrice = [[0] * (m + 2) for _ in range(n + 2)]
+    matrice[0][0] = infinito
+    for i in range(n + 1):
+        matrice[i + 1][0] = infinito
+        matrice[i + 1][1] = i
+    for j in range(m + 1):
+        matrice[0][j + 1] = infinito
+        matrice[1][j + 1] = j
+    ultima_riga: dict[str, int] = {}
+    for i in range(1, n + 1):
+        ultima_colonna = 0
+        for j in range(1, m + 1):
+            i1 = ultima_riga.get(b[j - 1], 0)
+            j1 = ultima_colonna
+            costo = int(a[i - 1] != b[j - 1])
+            if costo == 0:
+                ultima_colonna = j
+            matrice[i + 1][j + 1] = min(
+                matrice[i][j] + costo,
+                matrice[i + 1][j] + 1,
+                matrice[i][j + 1] + 1,
+                matrice[i1][j1] + (i - i1 - 1) + 1 + (j - j1 - 1),
+            )
+        ultima_riga[a[i - 1]] = i
+    return matrice[n + 1][m + 1] / max(n, m)
+
+
+def _hamming_normalizzata(a: str, b: str) -> float:
+    """Quota delle posizioni discordanti in sequenze di lunghezza identica."""
+    if len(a) != len(b):
+        raise ValueError(
+            "La distanza di Hamming richiede sequenze con uguale numero "
+            "di caratteri. Se la lunghezza differisce, scegli Levenshtein."
+        )
+    if not a:
+        return 0.0
+    return sum(x != y for x, y in zip(a, b)) / len(a)
+
+
+def _kendall_tau_b(x: list[float], y: list[float]) -> float | None:
+    """Kendall tau-b con conteggi di concordanze, discordanze e pari merito.
+
+    Le coppie in parita' su entrambe le serie non contribuiscono.
+    Denominatore nullo: correlazione matematicamente non definita.
+    """
+    if len(x) != len(y) or len(x) < 2:
+        return None
+    concordanti = discordanti = pari_solo_x = pari_solo_y = 0
+    for i in range(len(x)):
+        for j in range(i + 1, len(x)):
+            dx = x[i] - x[j]
+            dy = y[i] - y[j]
+            if dx == 0 and dy == 0:
+                continue
+            if dx == 0:
+                pari_solo_x += 1
+            elif dy == 0:
+                pari_solo_y += 1
+            elif dx * dy > 0:
+                concordanti += 1
+            else:
+                discordanti += 1
+    denominatore = math.sqrt(
+        (concordanti + discordanti + pari_solo_x)
+        * (concordanti + discordanti + pari_solo_y)
+    )
+    if denominatore == 0:
+        return None
+    return max(-1.0, min(1.0, (concordanti - discordanti) / denominatore))
+
+
+
+
+
+
+def _interpreta_coppie_temporali(
+    descrizione: str, colonne: list[str],
+) -> list[list[str]]:
+    """Appaiamento dichiarato dall'utente, senza inferenza dalle intestazioni."""
+    if not isinstance(descrizione, str) or not descrizione.strip():
+        raise ValueError(
+            "Indica le coppie in ordine come tempo1:valore1; tempo2:valore2, "
+            "includendo tutte e sole le colonne del gruppo."
+        )
+    parti = [s.strip() for s in descrizione.split(";")]
+    coppie = [[nome.strip() for nome in parte.split(":")] for parte in parti]
+    if len(coppie) < 2 or any(
+        len(coppia) != 2 or any(not nome for nome in coppia) for coppia in coppie
+    ) or len(coppie) * 2 != len(colonne):
+        raise ValueError(
+            "Servono almeno due coppie tempo:valore, separate da punto e virgola."
+        )
+    usate = [nome for coppia in coppie for nome in coppia]
+    if len(set(usate)) != len(usate) or set(usate) != set(colonne):
+        raise ValueError(
+            "Ogni colonna del gruppo deve comparire esattamente una volta, "
+            "come tempo o valore: correggi le coppie duplicate o mancanti."
+        )
+    return coppie
+
+
+def _serie_da_coppie(
+    tabella: dict[str, Any], percorso: dict[str, Any],
+) -> list[dict[str, list[float]] | None]:
+    """Serie univariate con tempi individuali. Nessuna imputazione tacita."""
+    coppie = percorso.get("parametri", {}).get("coppie", [])
+    strategia = percorso["mancanti"]["strategia"]
+    indici = {nome: i for i, nome in enumerate(tabella["intestazioni"])}
+    if len(coppie) < 2:
+        raise ValueError("Non sono state confermate almeno due coppie tempo-valore.")
+    serie: list[dict[str, list[float]] | None] = []
+    for numero_riga, riga in enumerate(tabella["righe"], 1):
+        tempi: list[float] = []
+        valori: list[float] = []
+        esclusa = False
+        for nome_t, nome_v in coppie:
+            t_raw, v_raw = riga[indici[nome_t]], riga[indici[nome_v]]
+            manca_t, manca_v = mancante(t_raw), mancante(v_raw)
+            if manca_t or manca_v:
+                if strategia == "escludi_percorso":
+                    esclusa = True
+                    break
+                if manca_t and manca_v and strategia == "salta_slot":
+                    continue
+                if manca_t != manca_v:
+                    raise ValueError(
+                        f"Riga {numero_riga}, coppia {nome_t}:{nome_v}: "
+                        "manca solo il timestamp o solo il valore. "
+                        "Correggi il CSV oppure escludi esplicitamente l'intera serie."
+                    )
+                raise ValueError(
+                    f"Riga {numero_riga}: conferma la politica per le coppie vuote."
+                )
+            t = leggi_numero(t_raw, tabella["separatore"])
+            v = leggi_numero(v_raw, tabella["separatore"])
+            if t is INVALIDO or t is None or v is INVALIDO or v is None:
+                raise ValueError(
+                    f"Riga {numero_riga}, coppia {nome_t}:{nome_v}: "
+                    "timestamp e valori devono essere numerici e finiti."
+                )
+            if tempi and float(t) <= tempi[-1]:
+                raise ValueError(
+                    f"Riga {numero_riga}: timestamp non strettamente crescenti "
+                    "nell'ordine delle coppie confermato."
+                )
+            tempi.append(float(t))
+            valori.append(float(v))
+        if esclusa:
+            serie.append(None)
+        elif not tempi:
+            raise ValueError(
+                f"Riga {numero_riga}: la serie è completamente vuota. "
+                "Nessuna dissimilarità viene inventata: correggi il CSV "
+                "oppure escludi il percorso della riga."
+            )
+        else:
+            serie.append({"tempi": tempi, "valori": valori})
+    return serie
+
+
+def _verifica_serie_a_coppie_percorso(
+    percorso: dict[str, Any], risultato: dict[str, Any],
+) -> None:
+    if percorso.get("tipoGruppo") != "tempo_coppie" or percorso["stato"] == "da_completare":
+        return
+    try:
+        serie = _serie_da_coppie(risultato["originale"], percorso)
+        valide = [s for s in serie if s is not None]
+        if len(valide) < 2:
+            raise ValueError("Restano meno di due serie non vuote confrontabili.")
+        params = percorso["parametri"]
+        if percorso["metodo"] == "Dynamic Time Warping" and "finestra" in params:
+            lunghezze = [len(s["valori"]) for s in valide]
+            if max(lunghezze) - min(lunghezze) > params["finestra"]:
+                raise ValueError(
+                    "La finestra DTW dichiarata rende impossibile il cammino "
+                    "tra almeno due serie di lunghezza diversa."
+                )
+        percorso["righeSerieValide"] = len(valide)
+        percorso["lunghezzeSerie"] = [
+            len(s["valori"]) if s is not None else None for s in serie
+        ]
+    except ValueError as errore:
+        percorso["stato"] = "da_completare"
+        percorso["calcolo"]["disponibile"] = False
+        percorso["calcolo"]["descrizione"] = "Controlla le coppie temporali."
+        percorso.setdefault("avvisi", []).append(str(errore))
+
+
+def _leggi_griglia_temporale(testo: str, numero: int) -> list[float]:
+    """Coordinate fisiche della stessa griglia per tutte le osservazioni."""
+    parti = [s.strip() for s in testo.split(";")]
+    if len(parti) != numero or any(not s for s in parti):
+        raise ValueError(
+            f"I timestamp devono essere esattamente {numero} numeri, "
+            "separati da punto e virgola, uno per ogni colonna nell'ordine confermato."
+        )
+    try:
+        tempi = [float(s.replace(",", ".")) for s in parti]
+    except ValueError as errore:
+        raise ValueError("I timestamp devono essere numeri finiti.") from errore
+    if any(not math.isfinite(t) for t in tempi):
+        raise ValueError("I timestamp devono essere numeri finiti.")
+    if any(b <= a for a, b in zip(tempi, tempi[1:])):
+        raise ValueError("I timestamp devono essere strettamente crescenti.")
+    return tempi
+
+
+def _passi_temporali_regolari(tempi: list[float]) -> bool:
+    intervalli = [b - a for a, b in zip(tempi, tempi[1:])]
+    return all(math.isclose(d, intervalli[0], rel_tol=1e-9,
+                            abs_tol=1e-10 * abs(intervalli[0]))
+               for d in intervalli[1:])
+
+
+def _distanza_pendenze(
+    x: list[float], y: list[float], tempi: list[float],
+) -> float:
+    if len(x) != len(y) or len(x) != len(tempi) or len(x) < 2:
+        raise ValueError("Le pendenze richiedono almeno due valori sulla stessa griglia.")
+    if any(not math.isfinite(v) for v in [*x, *y, *tempi]):
+        raise ValueError("Le serie e i tempi devono essere finiti.")
+    if any(b <= a for a, b in zip(tempi, tempi[1:])):
+        raise ValueError("La griglia temporale non è strettamente crescente.")
+    return math.sqrt(math.fsum(
+        (((x[i+1] - x[i]) - (y[i+1] - y[i])) / (tempi[i+1] - tempi[i])) ** 2
+        for i in range(len(x) - 1)
+    ))
+
+
+def _distanza_lcss(
+    x: list[float], y: list[float], tempi_x: list[float], tempi_y: list[float],
+    tolleranza_valori: float, tolleranza_tempo: float,
+) -> float:
+    n, m = len(x), len(y)
+    if not n or not m or len(tempi_x) != n or len(tempi_y) != m:
+        raise ValueError("LCSS richiede serie non vuote con timestamp corrispondenti.")
+    if n * m > 2_000_000:
+        raise ValueError("Le sequenze sono troppo lunghe per LCSS esatta nel browser.")
+    if not all(math.isfinite(v) for v in [*x, *y, *tempi_x, *tempi_y]):
+        raise ValueError("LCSS richiede valori e istanti finiti.")
+    if not all(math.isfinite(v) and v >= 0 for v in (tolleranza_valori, tolleranza_tempo)):
+        raise ValueError("Le tolleranze LCSS devono essere finite e non negative.")
+    prev = [0] * (m + 1)
+    for i in range(1, n + 1):
+        curr = [0] * (m + 1)
+        for j in range(1, m + 1):
+            if (abs(x[i-1] - y[j-1]) <= tolleranza_valori
+                    and abs(tempi_x[i-1] - tempi_y[j-1]) <= tolleranza_tempo):
+                curr[j] = prev[j-1] + 1
+            else:
+                curr[j] = max(prev[j], curr[j-1])
+        prev = curr
+    return 1 - prev[m] / min(n, m)
+
+
+def _interpola_vuoti_temporali(
+    valori: list[float | None], tempi: list[float],
+) -> list[float] | None:
+    """Solo vuoti interni: interpolazione lineare sui timestamp effettivi."""
+    if len(valori) != len(tempi) or not valori or valori[0] is None or valori[-1] is None:
+        return None
+    risultato = list(valori)
+    i = 1
+    while i < len(risultato) - 1:
+        if risultato[i] is not None:
+            i += 1
+            continue
+        sx = i - 1
+        dx = i
+        while dx < len(risultato) and risultato[dx] is None:
+            dx += 1
+        if dx == len(risultato):
+            return None
+        if tempi[dx] <= tempi[sx]:
+            raise ValueError("I timestamp non sono strettamente crescenti.")
+        for j in range(i, dx):
+            quota = (tempi[j] - tempi[sx]) / (tempi[dx] - tempi[sx])
+            risultato[j] = (1 - quota) * float(risultato[sx]) + quota * float(risultato[dx])
+        i = dx + 1
+    return [float(x) for x in risultato]
+
+
+def _distanza_dtw(
+    x: list[float], y: list[float],
+    parametri: dict[str, Any] | None = None,
+) -> float:
+    """Minimo ESATTO del costo medio per passo, non costo totale diviso per la lunghezza.
+
+    Per ogni cella e lunghezza di cammino conserva il costo totale minimo.
+    La minimizzazione finale viene fatta sui rapporti costo/lunghezza.
+    """
+    if not x or not y:
+        raise ValueError("La DTW richiede due serie temporali non vuote.")
+    if any(not math.isfinite(v) for v in [*x, *y]):
+        raise ValueError("La DTW richiede valori numerici finiti.")
+    parametri = parametri or {}
+    n, m = len(x), len(y)
+    costo_tipo = parametri.get("costoLocale", "assoluto")
+    if costo_tipo not in {"assoluto", "quadratico"}:
+        raise ValueError("Costo locale DTW non riconosciuto.")
+    finestra = parametri.get("finestra")
+    if finestra is not None and (
+        type(finestra) is not int or finestra < abs(n - m)
+    ):
+        raise ValueError(
+            "La finestra DTW deve essere un intero non negativo e consentire "
+            "un cammino fra le due estremità."
+        )
+    peso_ritardo = parametri.get("lambdaRitardo")
+    tau = parametri.get("tauRitardo")
+    tempi = parametri.get("tempi", [])
+    tempi_x = parametri.get("tempiX", tempi)
+    tempi_y = parametri.get("tempiY", tempi)
+    if peso_ritardo is not None:
+        if (not math.isfinite(peso_ritardo) or peso_ritardo < 0
+                or not isinstance(tau, (int, float))
+                or not math.isfinite(tau) or tau <= 0
+                or len(tempi_x) != n or len(tempi_y) != m
+                or any(not math.isfinite(t) for t in [*tempi_x, *tempi_y])):
+            raise ValueError("La penalità DTW richiede λ≥0, τ>0 e timestamp completi.")
+    if n * m * (n + m) > 4_000_000:
+        raise ValueError(
+            "Le serie sono troppo lunghe per la DTW esatta a costo medio nel browser. "
+            "Riduci la risoluzione con un ricampionamento esplicito."
+        )
+    # Ogni cammino ammissibile parte da (0,0), termina in (n-1,m-1)
+    # e usa esclusivamente i passi (1,0), (0,1), (1,1).
+    tabella: list[list[dict[int, float]]] = [
+        [dict() for _ in range(m)] for _ in range(n)
+    ]
+    for i in range(n):
+        for j in range(m):
+            if finestra is not None and abs(i - j) > finestra:
+                continue
+            scarto = abs(x[i] - y[j])
+            costo_locale = scarto if costo_tipo == "assoluto" else scarto ** 2
+            if peso_ritardo is not None:
+                costo_locale += peso_ritardo * abs(tempi_x[i] - tempi_y[j]) / tau
+            if i == 0 and j == 0:
+                tabella[i][j][1] = costo_locale
+                continue
+            corrente = tabella[i][j]
+            for ii, jj in ((i - 1, j), (i, j - 1), (i - 1, j - 1)):
+                if ii < 0 or jj < 0:
+                    continue
+                for lunghezza, costo_precedente in tabella[ii][jj].items():
+                    nuova_lunghezza = lunghezza + 1
+                    nuovo_costo = costo_precedente + costo_locale
+                    if nuovo_costo < corrente.get(nuova_lunghezza, math.inf):
+                        corrente[nuova_lunghezza] = nuovo_costo
+    cammini = tabella[-1][-1]
+    if not cammini:
+        raise ValueError("Non esistono cammini di allineamento DTW ammissibili.")
+    return min(costo / lunghezza for lunghezza, costo in cammini.items())
+
+
+def _interpola_vuoti_interni(valori: list[float | None]) -> list[float] | None:
+    if not valori or valori[0] is None or valori[-1] is None:
+        return None
+    risultato = list(valori)
+    indice = 1
+    while indice < len(risultato) - 1:
+        if risultato[indice] is not None:
+            indice += 1
+            continue
+        inizio = indice - 1
+        fine = indice
+        while fine < len(risultato) and risultato[fine] is None:
+            fine += 1
+        if fine == len(risultato):
+            return None
+        sinistra = float(risultato[inizio])
+        destra = float(risultato[fine])
+        ampiezza = fine - inizio
+        for posizione in range(indice, fine):
+            quota = (posizione - inizio) / ampiezza
+            risultato[posizione] = sinistra + quota * (destra - sinistra)
+        indice = fine + 1
+    return [float(valore) for valore in risultato]
+
+
+def _normalizza_masse_distribuzione(
+    valori: list[float], natura: str
+) -> list[float]:
+    if not valori or any(not math.isfinite(v) or v < 0 for v in valori):
+        raise ValueError("Una distribuzione richiede masse finite e non negative.")
+    totale = math.fsum(valori)
+    if not math.isfinite(totale) or totale <= 0:
+        raise ValueError("La massa totale deve essere strettamente positiva.")
+    if natura == "probabilita":
+        if not math.isclose(totale, 1.0, rel_tol=1e-6, abs_tol=1e-9):
+            raise ValueError(
+                "Le probabilità devono avere somma 1. "
+                "Dichiara masse se desideri la normalizzazione per riga."
+            )
+    elif natura != "masse":
+        raise ValueError("Conferma se si tratta di probabilità oppure di masse.")
+    # Anche nel caso probabilità eliminiamo il solo errore di arrotondamento.
+    return [valore / totale for valore in valori]
+
+
+def _distanza_distribuzioni(
+    x: list[float], y: list[float],
+    id_misura: str, natura: str,
+) -> float:
+    """Hellinger e radice della divergenza Jensen–Shannon / ln(2).
+
+    Entrambe sono distanze in [0,1] sul simplesso di probabilità.
+    I termini 0 log(0/m) sono 0 per continuità, senza pseudoconteggi.
+    """
+    if len(x) != len(y) or not x:
+        raise ValueError("Le distribuzioni devono avere gli stessi bin.")
+    p = _normalizza_masse_distribuzione(x, natura)
+    q = _normalizza_masse_distribuzione(y, natura)
+    if id_misura == "hellinger":
+        quadrato = math.fsum(
+            (math.sqrt(a) - math.sqrt(b)) ** 2 for a, b in zip(p, q)
+        ) / 2.0
+        return math.sqrt(max(0.0, min(1.0, quadrato)))
+    if id_misura == "jensen_shannon":
+        divergenza = 0.0
+        for a, b in zip(p, q):
+            media = (a + b) / 2.0
+            if a > 0:
+                divergenza += a * math.log(a / media) / 2.0
+            if b > 0:
+                divergenza += b * math.log(b / media) / 2.0
+        return math.sqrt(max(0.0, min(1.0, divergenza / math.log(2.0))))
+    raise ValueError("Misura di confronto fra distribuzioni non riconosciuta.")
+
+
+def _distanza_specializzata(
+    x: list[float], y: list[float], metodo: str,
+    id_misura: str | None = None, parametri: dict[str, Any] | None = None,
+) -> float | None:
+    if id_misura in {"euclidean", "manhattan", "chebyshev", "minkowski", "weighted_minkowski"}:
+        return _distanza_numerica(x, y, id_misura, parametri or {})
+    if id_misura in {"hellinger", "jensen_shannon"}:
+        return _distanza_distribuzioni(
+            x, y, id_misura, (parametri or {}).get("natura", "")
+        )
+    if metodo in {"Distanza tra coordinate", "Distanza punto per punto"}:
+        return math.sqrt(sum((a - b) ** 2 for a, b in zip(x, y)))
+    if metodo == "Distanza della corda":
+        norma_x = math.hypot(*x)
+        norma_y = math.hypot(*y)
+        if norma_x == 0 or norma_y == 0:
+            return None
+        return math.hypot(*(a / norma_x - b / norma_y for a, b in zip(x, y)))
+    if metodo == "Dissimilarità coseno":
+        norma_x = math.sqrt(sum(valore**2 for valore in x))
+        norma_y = math.sqrt(sum(valore**2 for valore in y))
+        if norma_x == 0 or norma_y == 0:
+            return None
+        coseno = sum(a * b for a, b in zip(x, y)) / (norma_x * norma_y)
+        return 1.0 - max(-1.0, min(1.0, coseno))
+    if metodo == "Dissimilarità di Pearson":
+        correlazione = _correlazione_pearson(x, y)
+        return None if correlazione is None else 1.0 - correlazione
+    if metodo == "Dissimilarità di Spearman":
+        correlazione = _correlazione_pearson(_ranghi_medi(x), _ranghi_medi(y))
+        return None if correlazione is None else 1.0 - correlazione
+    if metodo == "Dissimilarità di Kendall τ-b":
+        correlazione = _kendall_tau_b(x, y)
+        return None if correlazione is None else (1.0 - correlazione) / 2.0
+    if metodo == "Dynamic Time Warping":
+        return _distanza_dtw(x, y, parametri)
+    if metodo == "Distanza sulle pendenze":
+        return _distanza_pendenze(x, y, (parametri or {}).get("tempi", []))
+    if metodo == "Dissimilarità LCSS normalizzata":
+        params = parametri or {}
+        tempi = params.get("tempi", [])
+        return _distanza_lcss(
+            x, y, tempi, tempi, params["tolleranzaValori"], params["tolleranzaTempo"]
+        )
+    if metodo == "Distanza composizionale di Aitchison":
+        if any(valore <= 0 for valore in [*x, *y]):
+            raise ValueError("La distanza di Aitchison richiede componenti strettamente positive.")
+        log_x = [math.log(valore) for valore in x]
+        log_y = [math.log(valore) for valore in y]
+        media_x = sum(log_x) / len(log_x)
+        media_y = sum(log_y) / len(log_y)
+        return math.sqrt(sum(
+            ((a - media_x) - (b - media_y)) ** 2
+            for a, b in zip(log_x, log_y)
+        ))
+    raise ValueError(f"Misura specializzata non riconosciuta: {metodo}.")
+
+
+def _calcola_matrice_specializzata(
+    risultato: dict[str, Any],
+    interpretazione: dict[str, Any],
+    percorso: dict[str, Any],
+) -> dict[str, Any]:
+    tabella = risultato["originale"]
+    nomi = percorso["colonne"]
+    indici = [tabella["intestazioni"].index(nome) for nome in nomi]
+    metodo = percorso["metodo"]
+    n = len(tabella["righe"])
+    matrice: list[list[float | None]] = [[0.0 for _ in range(n)] for _ in range(n)]
+    epsilon_aitchison: float | None = None
+
+    if percorso["tipo"] == "separato":
+        strategia = percorso["mancanti"].get("strategia")
+        valori = [
+            None if mancante(riga[indici[0]]) and strategia == "escludi_percorso"
+            else "" if mancante(riga[indici[0]]) and strategia in {"stringa_vuota", "insieme_vuoto"}
+            else riga[indici[0]]
+            for riga in tabella["righe"]
+        ]
+        for i in range(n):
+            for k in range(i + 1, n):
+                if valori[i] is None or valori[k] is None:
+                    distanza = None
+                elif metodo == "Uguale o diverso":
+                    distanza = 0.0 if str(valori[i]).strip() == str(valori[k]).strip() else 1.0
+                elif metodo == "Distanza di Levenshtein normalizzata":
+                    distanza = _levenshtein_normalizzata(
+                        str(valori[i]).strip(), str(valori[k]).strip()
+                    )
+                elif metodo == "Distanza di Hamming normalizzata":
+                    distanza = _hamming_normalizzata(
+                        str(valori[i]).strip(), str(valori[k]).strip()
+                    )
+                elif metodo == "Distanza di Damerau–Levenshtein normalizzata":
+                    distanza = _damerau_levenshtein_normalizzata(
+                        str(valori[i]).strip(), str(valori[k]).strip()
+                    )
+                elif metodo in {"Dissimilarità di Jaccard tra insiemi", "Dissimilarità di Dice tra insiemi"}:
+                    specifica = percorso["parametri"]
+                    insieme_i = _leggi_insieme_etichette(str(valori[i]), specifica, strategia)
+                    insieme_k = _leggi_insieme_etichette(str(valori[k]), specifica, strategia)
+                    distanza = _distanza_insiemi(
+                        insieme_i, insieme_k, specifica["misura"]
+                    )
+                elif metodo == "Distanza ciclica normalizzata":
+                    periodo = float(str(percorso["parametri"]["periodo"]).replace(",", "."))
+                    valore_i = leggi_numero(valori[i], tabella["separatore"])
+                    valore_k = leggi_numero(valori[k], tabella["separatore"])
+                    if valore_i is INVALIDO or valore_k is INVALIDO or valore_i is None or valore_k is None:
+                        raise ValueError("La grandezza ciclica richiede valori numerici completi.")
+                    distanza = _distanza_ciclica(float(valore_i), float(valore_k), periodo)
+                else:
+                    raise ValueError(f"Il confronto separato “{metodo}” non è ancora calcolabile.")
+                matrice[i][k] = distanza
+                matrice[k][i] = distanza
+        limite: float | None = 1.0
+    elif percorso.get("tipoGruppo") == "tempo_coppie":
+        serie = _serie_da_coppie(tabella, percorso)
+        params = percorso.get("parametri", {})
+        for i in range(n):
+            for k in range(i + 1, n):
+                if serie[i] is None or serie[k] is None:
+                    distanza = None
+                elif metodo == "Dynamic Time Warping":
+                    config = {
+                        chiave: params[chiave] for chiave in
+                        ("costoLocale", "finestra", "lambdaRitardo", "tauRitardo")
+                        if chiave in params
+                    }
+                    config["tempiX"] = serie[i]["tempi"]
+                    config["tempiY"] = serie[k]["tempi"]
+                    distanza = _distanza_dtw(
+                        serie[i]["valori"], serie[k]["valori"], config
+                    )
+                elif metodo == "Dissimilarità LCSS normalizzata":
+                    distanza = _distanza_lcss(
+                        serie[i]["valori"], serie[k]["valori"],
+                        serie[i]["tempi"], serie[k]["tempi"],
+                        params["tolleranzaValori"], params["tolleranzaTempo"]
+                    )
+                else:
+                    raise ValueError("Scegli DTW o LCSS per le serie a tempi individuali.")
+                matrice[i][k] = matrice[k][i] = distanza
+        limite = 1.0 if metodo == "Dissimilarità LCSS normalizzata" else None
+    elif percorso.get("tipoGruppo") == "vettore_binario":
+        vettori_binari = _decodifica_vettori_binari(risultato, percorso)
+        for i in range(n):
+            for k in range(i + 1, n):
+                distanza = (
+                    None if vettori_binari[i] is None or vettori_binari[k] is None
+                    else _distanza_vettori_binari(
+                        vettori_binari[i], vettori_binari[k], percorso["idMisura"],
+                        consenti_indefiniti=(
+                            percorso["mancanti"]["strategia"] == "pairwise"
+                        ),
+                    )
+                )
+                matrice[i][k] = matrice[k][i] = distanza
+        limite = 1.0
+    else:
+        analisi_per_nome = {colonna["nome"]: colonna for colonna in risultato["colonne"]}
+        strategia = percorso["mancanti"].get("strategia")
+        vettori_grezzi: list[list[float | None]] = []
+        for riga in tabella["righe"]:
+            vettore: list[float | None] = []
+            for nome, indice in zip(nomi, indici):
+                valore = leggi_numero(riga[indice], tabella["separatore"])
+                if valore is INVALIDO:
+                    raise ValueError(f"La colonna “{nome}” contiene valori non numerici.")
+                vettore.append(None if valore is None else float(valore))
+            vettori_grezzi.append(vettore)
+
+        vettori: list[list[float] | None] = []
+        for vettore in vettori_grezzi:
+            if all(valore is not None for valore in vettore):
+                vettori.append([float(valore) for valore in vettore])
+            elif strategia == "escludi_percorso":
+                vettori.append(None)
+            elif strategia == "pairwise":
+                vettori.append(list(vettore))
+            elif strategia == "interpola_lineare":
+                if percorso.get("tipoGruppo") == "tempo":
+                    vettori.append(_interpola_vuoti_temporali(
+                        vettore, percorso.get("parametri", {}).get("tempi", [])
+                    ))
+                else:
+                    vettori.append(_interpola_vuoti_interni(vettore))
+            elif strategia in {"imputa_mediana", "imputa_media", "zero"}:
+                completato: list[float] = []
+                for nome, valore in zip(nomi, vettore):
+                    if valore is not None:
+                        completato.append(float(valore))
+                    elif strategia == "zero":
+                        completato.append(0.0)
+                    else:
+                        chiave = "mediana" if strategia == "imputa_mediana" else "media"
+                        sostituto = analisi_per_nome[nome].get("statistiche", {}).get(chiave)
+                        if sostituto is None:
+                            raise ValueError(
+                                f"Non è possibile stimare {chiave} per la colonna “{nome}”."
+                            )
+                        completato.append(float(sostituto))
+                vettori.append(completato)
+            else:
+                raise ValueError(
+                    f"Definisci come trattare i mancanti nel gruppo “{percorso['titolo']}”."
+                )
+
+        if percorso["preelaborazione"]["usaTabellaTrasformata"]:
+            metodi = {
+                passo["colonna"]: passo["metodo"]
+                for passo in percorso["preelaborazione"]["passi"]
+            }
+            vettori = [
+                None if vettore is None else [
+                    _trasforma_per_percorso(valore, analisi_per_nome[nome], metodi.get(nome, "nessuno"))
+                    for nome, valore in zip(nomi, vettore)
+                ]
+                for vettore in vettori
+            ]
+
+        if metodo == "Distanza composizionale di Aitchison" and any(
+            vettore is not None and any(valore == 0 for valore in vettore)
+            for vettore in vettori
+        ):
+            if interpretazione.get(f"zeri-aitchison-{percorso.get('idGruppo')}") != "sostituisci":
+                raise ValueError("Specifica come trattare gli zeri prima di usare Aitchison.")
+            chiusi: list[list[float] | None] = []
+            for vettore in vettori:
+                if vettore is None:
+                    chiusi.append(None)
+                    continue
+                if any(valore < 0 for valore in vettore):
+                    raise ValueError("Aitchison non è definita per componenti negative.")
+                totale = sum(vettore)
+                if totale <= 0:
+                    raise ValueError("Aitchison richiede una somma positiva in ogni riga.")
+                chiusi.append([valore / totale for valore in vettore])
+            positivi = [
+                valore for vettore in chiusi if vettore is not None
+                for valore in vettore if valore > 0
+            ]
+            if not positivi:
+                raise ValueError("Aitchison richiede almeno un valore positivo osservato.")
+            massimo_zeri = max(
+                sum(valore == 0 for valore in vettore)
+                for vettore in chiusi if vettore is not None
+            )
+            epsilon_aitchison = min(min(positivi) / 2, 1 / (2 * massimo_zeri))
+            vettori = [
+                None if vettore is None else (
+                    vettore if not any(valore == 0 for valore in vettore) else [
+                        epsilon_aitchison if valore == 0
+                        else valore * (
+                            (1 - sum(elemento == 0 for elemento in vettore) * epsilon_aitchison)
+                            / sum(elemento for elemento in vettore if elemento > 0)
+                        )
+                        for valore in vettore
+                    ]
+                )
+                for vettore in chiusi
+            ]
+        for i in range(n):
+            for k in range(i + 1, n):
+                distanza = (
+                    None if vettori[i] is None or vettori[k] is None
+                    else _distanza_coordinate_comuni(
+                        vettori[i], vettori[k],
+                        percorso["idMisura"], percorso.get("parametri", {})
+                    ) if strategia == "pairwise"
+                    else None if vettori[i] is None or vettori[k] is None
+                    else _distanza_specializzata(
+                        vettori[i], vettori[k], metodo,
+                        percorso.get("idMisura"), percorso.get("parametri"),
+                    )
+                )
+                matrice[i][k] = distanza
+                matrice[k][i] = distanza
+        limite = (
+            (1.0 if percorso.get("dominioNonNegativo") else 2.0)
+            if metodo == "Dissimilarità coseno" else
+            (math.sqrt(2.0) if percorso.get("dominioNonNegativo") else 2.0)
+            if metodo == "Distanza della corda" else
+            2.0 if metodo in {
+                "Dissimilarità di Pearson", "Dissimilarità di Spearman"
+            } else 1.0 if metodo in {
+                "Dissimilarità di Kendall τ-b", "Distanza di Hellinger",
+                "Distanza di Jensen–Shannon",
+                "Dissimilarità LCSS normalizzata"
+            } else None
+        )
+
+    etichette = _etichette_righe(risultato, interpretazione)
+    righe_csv = [[etichetta, *riga] for etichetta, riga in zip(etichette, matrice)]
+    nota = (
+        f"Calcolata sul percorso “{percorso['titolo']}” usando "
+        + ("le trasformazioni numeriche confermate." if percorso["preelaborazione"]["usaTabellaTrasformata"]
+           else "i valori originali.")
+    )
+    if metodo in {"Dissimilarità di Jaccard tra insiemi", "Dissimilarità di Dice tra insiemi"}:
+        nota += (
+            " Ogni cella viene interpretata come insieme di etichette; "
+            "[] è un insieme vuoto osservato, distinto dai mancanti. "
+            "Etichette ripetute contano una sola volta. "
+            "Confronto di due insiemi vuoti: dissimilarità zero."
+        )
+    if metodo == "Distanza ciclica normalizzata":
+        nota += (
+            f" Periodo P={percorso['parametri']['periodo']} "
+            f"({percorso['parametri']['unita']}); "
+            "valori richiesti in [0,P), senza correzioni modulari implicite."
+        )
+    if percorso.get("tipoGruppo") == "tempo_coppie":
+        params = percorso.get("parametri", {})
+        nota += (
+            " I timestamp sono letti da coppie di colonne esplicite, "
+            "diverse per ciascuna riga e strettamente crescenti. "
+            f"Unità: {params.get('unitaTempo')}. "
+            "Nessun ricampionamento o imputazione implicita."
+        )
+        if metodo == "Dynamic Time Warping":
+            nota += (
+                " DTW a minimo costo medio esatto, costo locale "
+                f"{params.get('costoLocale')}; finestra={params.get('finestra', 'nessuna')}; "
+                f"λ={params.get('lambdaRitardo', 'non applicato')}; "
+                f"τ={params.get('tauRitardo', 'non applicato')}."
+            )
+            if params.get("timestampIgnoratiNelCosto"):
+                nota += " Lo sfasamento temporale è ignorato per scelta esplicita."
+        else:
+            nota += (
+                " LCSS con tolleranze su valore e tempo "
+                f"({params.get('tolleranzaValori')}, {params.get('tolleranzaTempo')}); "
+                "normalizzazione 1−LCSS/min(lunghezze)."
+            )
+    if percorso.get("tipoGruppo") == "vettore_binario":
+        nota += (
+            " Il gruppo confronta simultaneamente tutte le colonne come "
+            "un vettore binario (0/1); nessuna caratteristica è conteggiata "
+            "separatamente in Gower."
+        )
+        if percorso["mancanti"]["strategia"] == "pairwise":
+            nota += (
+                " Le distanze sono calcolate solo sulle coordinate osservate "
+                "congiuntamente. Se non ve ne sono, il contributo locale "
+                "è non disponibile (non zero); Jaccard sui soli doppi zeri "
+                "osservati vale zero, mentre Dice è non definita."
+            )
+        if percorso.get("idMisura") == "dice":
+            nota += (
+                " Dice ignora le co-assenze; nessun vettore nullo è ammesso. "
+                "La dissimilarità può non rispettare la disuguaglianza triangolare."
+            )
+    if percorso.get("tipoGruppo") == "distribuzione":
+        natura = percorso.get("parametri", {}).get("natura")
+        nota += (
+            " Probabilità già normalizzate: ogni somma di riga verificata pari a 1 "
+            "(salvo tolleranza numerica); nessun pseudoconteggio applicato."
+            if natura == "probabilita" else
+            " Frequenze o masse non negative normalizzate alla somma di ogni "
+            "riga; nessun pseudoconteggio applicato."
+        )
+    if percorso.get("tipoGruppo") == "tempo":
+        params = percorso.get("parametri", {})
+        nota += (
+            " Ordine temporale confermato: "
+            + " → ".join(percorso["colonne"])
+            + f". Campionamento {params.get('campionamento')} "
+            + f"su griglia comune ({params.get('unitaTempo', 'non specificata')}): "
+            + "; ".join(format(t, ".9g") for t in params.get("tempi", []))
+            + ". Nessun ricampionamento implicito."
+        )
+        if metodo == "Dynamic Time Warping":
+            nota += (
+                " DTW: minimo esatto del rapporto costo/lunghezza, "
+                f"costo locale {params.get('costoLocale', 'assoluto')}; "
+                f"finestra {params.get('finestra', 'nessuna')}, "
+                f"penalità temporale λ={params.get('lambdaRitardo', 'assente')} "
+                f"e τ={params.get('tauRitardo', 'assente')}."
+            )
+        elif metodo == "Dissimilarità LCSS normalizzata":
+            nota += (
+                f" LCSS: tolleranza valori={params.get('tolleranzaValori')}, "
+                f"tolleranza temporale={params.get('tolleranzaTempo')}; "
+                "dissimilarità 1 - LCSS/min(m,n)."
+            )
+        elif metodo == "Distanza sulle pendenze":
+            nota += (
+                " La distanza sulle pendenze annulla traslazioni verticali "
+                "costanti ed è una pseudometrica sullo spazio dei profili."
+            )
+    if percorso["mancanti"]["presenza"]:
+        nota += " " + percorso["mancanti"]["descrizione"]
+    if percorso["tipo"] == "gruppo" and metodo == "Distanza composizionale di Aitchison":
+        if epsilon_aitchison is not None:
+            nota += (
+                " Dopo la chiusura a somma 1, gli zeri sono stati sostituiti con "
+                f"{format(epsilon_aitchison, '.6g')} e le componenti positive sono "
+                "state ridimensionate proporzionalmente."
+            )
+    return {
+        "metodo": metodo,
+        "colonne": nomi,
+        "etichette": etichette,
+        "matrice": matrice,
+        "indiciRighe": list(range(n)),
+        "limiteAggregazione": limite,
+        "csv": crea_csv(["Riga", *etichette], righe_csv),
+        "nota": nota,
+    }
+
+
+def _normalizza_per_aggregazione_con_diagnostica(
+    risultato_percorso: dict[str, Any],
+    specifica: dict[str, Any] | None = None,
+) -> tuple[list[list[float | None]], str, dict[str, Any]]:
+    """Normalizza conservando le coppie non disponibili, senza dati inventati.
+
+    Se la misura ha massimo teorico, questo prevale. Se non lo ha, il
+    massimo campionario usa solo coppie distinte definite. La variante
+    robusta e' ammessa soltanto su richiesta dell'utente.
+    """
+    matrice = risultato_percorso["matrice"]
+    n = len(matrice)
+    if any(len(riga) != n for riga in matrice):
+        raise ValueError("La matrice locale non e' quadrata.")
+    indici = risultato_percorso.get("indiciRighe", list(range(n)))
+    if len(indici) != n or len(set(indici)) != n:
+        raise ValueError("Gli indici delle righe della matrice locale non sono coerenti.")
+    limite = risultato_percorso.get("limiteAggregazione")
+    metodo = (
+        specifica.get("metodo", "")
+        if specifica is not None
+        else "teorica" if limite is not None else "campionaria"
+    )
+    valori_validi: list[tuple[int, int, float]] = []
+    for i in range(n):
+        for j in range(i + 1, n):
+            x, y = matrice[i][j], matrice[j][i]
+            if x is None or y is None:
+                if x is not None or y is not None:
+                    raise ValueError("La disponibilita' della dissimilarita' locale non e' simmetrica.")
+                continue
+            x, y = float(x), float(y)
+            if not math.isfinite(x) or not math.isfinite(y) or x < 0 or y < 0:
+                raise ValueError("La matrice locale contiene dissimilarita' negative o non finite.")
+            if abs(x-y) > 1e-10:
+                raise ValueError("La dissimilarita' locale non e' simmetrica.")
+            valori_validi.append((i, j, x))
+    if not valori_validi:
+        raise ValueError(
+            "Questo percorso non contiene coppie distinte confrontabili: "
+            "rivedi i mancanti, le colonne o la misura prima di aggregarlo."
+        )
+
+    massimo = max(v for _, _, v in valori_validi)
+    if metodo == "teorica":
+        if limite is None:
+            raise ValueError("Questo percorso non dispone di un massimo teorico utilizzabile.")
+        scala = float(limite)
+        if not math.isfinite(scala) or scala <= 0:
+            raise ValueError("Il massimo teorico deve essere finito e positivo.")
+        if massimo > scala + 1e-9 * max(1.0, scala):
+            raise ValueError("La dissimilarita' supera il massimo teorico dichiarato.")
+        descrizione = f"scala teorica 0–{format(scala, '.12g')}"
+    elif metodo == "campionaria":
+        if limite is not None:
+            raise ValueError("Per questa misura si deve conservare la scala teorica.")
+        scala = massimo if massimo > 0 else 1.0
+        descrizione = (
+            f"massimo campionario = {format(scala, '.6g')}"
+            if massimo > 0 else "tutte le dissimilarita' definite sono nulle"
+        )
+    elif metodo == "robusta":
+        if limite is not None:
+            raise ValueError("La scala robusta non e' applicabile a questa misura gia' limitata.")
+        righe_anomale = (specifica or {}).get("righeAnomale", [])
+        if (
+            not isinstance(righe_anomale, list)
+            or not righe_anomale
+            or any(not isinstance(v, int) or v < 1 for v in righe_anomale)
+            or len(righe_anomale) != len(set(righe_anomale))
+        ):
+            raise ValueError("Conferma almeno una riga anomala valida per la scala robusta.")
+        escluse = set(righe_anomale)
+        non_anomale = {k for k, indice in enumerate(indici) if indice + 1 not in escluse}
+        if len(non_anomale) < 2:
+            raise ValueError("La scala robusta richiede almeno due righe non anomale.")
+        confronti_non_anomali = [
+            v for i, j, v in valori_validi if i in non_anomale and j in non_anomale
+        ]
+        if not confronti_non_anomali:
+            raise ValueError(
+                "Non esistono due righe non anomale confrontabili per stimare la scala robusta."
+            )
+        scala_robusta = max(confronti_non_anomali)
+        if scala_robusta == 0 and massimo > 0:
+            raise ValueError(
+                "La scala robusta e' zero, ma esistono dissimilarita' positive. "
+                "Rivedi le righe anomale o seleziona il massimo campionario."
+            )
+        scala = scala_robusta if scala_robusta > 0 else 1.0
+        descrizione = (
+            f"massimo robusto = {format(scala_robusta, '.6g')}, "
+            f"righe escluse soltanto dalla scala: {', '.join(map(str, sorted(escluse)))}"
+            if massimo > 0 else
+            "tutte le dissimilarita' definite sono nulle, scala robusta confermata"
+        )
+    else:
+        raise ValueError("Metodo di normalizzazione locale non riconosciuto.")
+
+    normalizzata = [
+        [
+            None if valore is None else
+            min(max(float(valore) / scala, 0.0), 1.0)
+            for valore in riga
+        ]
+        for riga in matrice
+    ]
+    sature = sum(v > scala for _, _, v in valori_validi)
+    diagnostica = {
+        "metodo": metodo,
+        "scala": scala,
+        "coppieValide": len(valori_validi),
+        "coppieSaturate": sature if metodo == "robusta" else 0,
+        "righeEscluseSoloDallaScala": (specifica or {}).get("righeAnomale", [])
+            if metodo == "robusta" else [],
+    }
+    if metodo == "robusta":
+        descrizione += f"; coppie saturate a 1: {sature}"
+    return normalizzata, descrizione, diagnostica
+
+
+def _normalizza_per_aggregazione(
+    risultato_percorso: dict[str, Any],
+    specifica: dict[str, Any] | None = None,
+) -> tuple[list[list[float | None]], str]:
+    """Compatibilita' con gli utilizzi esistenti: matrice, descrizione."""
+    matrice, descrizione, _ = _normalizza_per_aggregazione_con_diagnostica(
+        risultato_percorso, specifica
+    )
+    return matrice, descrizione
+
+
+def _diagnostica_distribuzione_finale(coppie: list[float]) -> dict[str, Any]:
+    """Descrizione delle sole coppie i<j, senza alterare la matrice.
+
+    Quantili empirici con interpolazione lineare: posizione p*(m-1).
+    I cinque intervalli sono [0, .2), ..., [.8, 1]; l'ultimo include 1.
+    Le quote descrivono il campione, non sono probabilita' inferenziali.
+    """
+    ordinati = sorted(coppie)
+    m = len(ordinati)
+
+    def quantile(p: float) -> float | None:
+        if not m:
+            return None
+        posizione = p * (m - 1)
+        inferiore = math.floor(posizione)
+        superiore = math.ceil(posizione)
+        quota = posizione - inferiore
+        return ordinati[inferiore] * (1 - quota) + ordinati[superiore] * quota
+
+    conteggi = [0, 0, 0, 0, 0]
+    for valore in coppie:
+        if not math.isfinite(valore) or not 0 <= valore <= 1:
+            raise ValueError("La distribuzione richiede dissimilarita' finite in [0,1].")
+        indice = min(4, int(valore * 5))
+        conteggi[indice] += 1
+
+    return {
+        "numeroCoppie": m,
+        "minimo": ordinati[0] if m else None,
+        "massimo": ordinati[-1] if m else None,
+        "media": math.fsum(ordinati) / m if m else None,
+        "mediana": quantile(.5),
+        "primoQuartile": quantile(.25),
+        "terzoQuartile": quantile(.75),
+        "coppieZero": sum(x <= 1e-12 for x in ordinati),
+        "coppieUno": sum(x >= 1 - 1e-12 for x in ordinati),
+        "intervalli": [
+            {
+                "inizio": k / 5,
+                "fine": (k + 1) / 5,
+                "fineInclusa": k == 4,
+                "coppie": conteggi[k],
+                "frazione": conteggi[k] / m if m else 0.0,
+            }
+            for k in range(5)
+        ],
+    }
+
+
+def _valida_matrice_finale(
+    matrice: list[list[float | None]], etichette: list[str],
+) -> dict[str, Any]:
+    """Decisioni 9 e 45: validazione obbligatoria e avvisi non bloccanti."""
+    n = len(etichette)
+    if len(matrice) != n or any(len(riga) != n for riga in matrice):
+        raise ValueError("La matrice finale non e' quadrata o non corrisponde alle righe.")
+
+    non_disponibili: list[tuple[int, int]] = []
+    for i in range(n):
+        for j in range(i, n):
+            x = matrice[i][j]
+            y = matrice[j][i]
+            if x is None or y is None:
+                if x is not None or y is not None:
+                    raise ValueError(
+                        f"La disponibilita' della matrice finale non e' simmetrica: "
+                        f"({i + 1}, {j + 1})."
+                    )
+                if i != j:
+                    non_disponibili.append((i, j))
+                else:
+                    raise ValueError("La diagonale della matrice finale non e' definita.")
+                continue
+            if not isinstance(x, (int, float)) or not isinstance(y, (int, float)):
+                raise ValueError(f"Valore non numerico nella matrice finale: ({i + 1}, {j + 1}).")
+            if not math.isfinite(x) or not math.isfinite(y):
+                raise ValueError(f"Valore non finito nella matrice finale: ({i + 1}, {j + 1}).")
+            if abs(float(x) - float(y)) > 1e-10:
+                raise ValueError(f"La matrice finale non e' simmetrica: ({i + 1}, {j + 1}).")
+            if i == j and abs(float(x)) > 1e-12:
+                raise ValueError(f"La diagonale della matrice finale deve essere nulla (riga {i + 1}).")
+            # Verificare ENTRAMBI i triangoli: la vicinanza fra x e y
+            # non autorizza un valore fuori dominio nell'altro triangolo.
+            if any(float(v) < -1e-12 or float(v) > 1 + 1e-12 for v in (x, y)):
+                raise ValueError(f"Dissimilarita' fuori dall'intervallo [0,1]: ({i + 1}, {j + 1}).")
+            if i == j:
+                # Una diagonale numericamente nulla è riportata esattamente a 0.
+                matrice[i][i] = 0.0
+            else:
+                # Scarti di arrotondamento entro la tolleranza sono ricondotti
+                # a un unico valore; scarti maggiori sono già stati rifiutati.
+                # L'output è così esattamente simmetrico, non solo 'quasi'.
+                media = math.fsum((float(x), float(y))) / 2.0
+                valore = min(1.0, max(0.0, media))
+                matrice[i][j] = valore
+                matrice[j][i] = valore
+
+    if non_disponibili:
+        esempi = "; ".join(
+            f"righe {i + 1} ({etichette[i]}) e {j + 1} ({etichette[j]})"
+            for i, j in non_disponibili[:6]
+        )
+        messaggio = (
+            f"Non posso generare una matrice completa: {len(non_disponibili)} "
+            f"coppie non hanno alcun contributo valido. Esempi: {esempi}. "
+            "Rivedi le scelte sui mancanti, le colonne o le misure; "
+            "nessuna distanza verra' inventata."
+        )
+        problema = {
+            "gravita": "bloccante",
+            "ambito": "matrice",
+            "nome": "Coppie senza contributi",
+            "idPercorso": None,
+            "colonne": [],
+            "messaggio": (
+                f"{len(non_disponibili)} coppie non hanno alcun contributo "
+                "locale definito e non possono ricevere una dissimilarita'."
+            ),
+            "decisioniPossibili": [
+                "Rivedi i mancanti e la strategia scelta nei blocchi coinvolti.",
+                "Valuta misure compatibili o una selezione diversa di righe e colonne.",
+                "Imputa valori soltanto con una procedura motivata e confermata.",
+            ],
+        }
+        raise IncompatibilitaCalcolo(messaggio, {
+            "fase": "calcolo",
+            "numeroBloccanti": 1,
+            "numeroAvvisi": 0,
+            "bloccanti": [problema],
+            "nonBloccanti": [],
+            "numeroCoppieNonConfrontabili": len(non_disponibili),
+            # Indici 1-based; l'array etichette preserva l'eventuale duplicazione.
+            # La lista completa resta esportabile senza riempire la matrice con zeri.
+            "coppieNonConfrontabili": [
+                [i + 1, j + 1] for i, j in non_disponibili
+            ],
+            "etichette": list(etichette),
+        })
+
+    coppie = [float(matrice[i][j]) for i in range(n) for j in range(i + 1, n)]
+    zeri = sum(v <= 1e-12 for v in coppie)
+    profili: dict[tuple[float, ...], list[int]] = {}
+    for i, riga in enumerate(matrice):
+        chiave = tuple(round(float(v), 10) for v in riga)
+        profili.setdefault(chiave, []).append(i)
+    gruppi_profili_uguali = [
+        [etichette[i] for i in indici]
+        for indici in profili.values() if len(indici) > 1
+    ]
+    avvisi: list[str] = []
+    if zeri:
+        avvisi.append(
+            f"{zeri} coppie di righe distinte hanno dissimilarita' zero; "
+            "possono essere indistinguibili con le caratteristiche selezionate."
+        )
+    if gruppi_profili_uguali:
+        avvisi.append(
+            f"{len(gruppi_profili_uguali)} gruppi di righe hanno profili "
+            "di dissimilarita' identici."
+        )
+    if coppie and all(v <= 1e-12 for v in coppie):
+        avvisi.append("Tutte le dissimilarita' tra righe distinte sono nulle.")
+    return {
+        "coppieTotali": len(coppie),
+        # Se esistessero coppie non disponibili, il validatore avrebbe
+        # gia' bloccato la matrice finale prima di questo punto.
+        "coppieNonDisponibili": 0,
+        "coppieZeroDistinte": zeri,
+        "distribuzioneDissimilarita": _diagnostica_distribuzione_finale(coppie),
+        "gruppiProfiliIdentici": gruppi_profili_uguali,
+        "avvisi": avvisi,
+    }
+
+
+
+def _analisi_copertura_non_confrontabili(
+    componenti: list[dict[str, Any]],
+    coppie: list[list[int]],
+) -> dict[str, Any]:
+    """Spiega quali blocchi non forniscono contributi alle coppie scoperte.
+
+    Una riga assente dal blocco (ad es. esclusione completa) è diversa
+    da una coppia locale non definita su due righe presenti. Il report
+    aggrega TUTTE le coppie; ne dettaglia soltanto le prime dodici,
+    mantenendo l'elenco integrale separato nel rapporto d'errore.
+    """
+    per_blocco: list[dict[str, Any]] = [
+        {
+            "idPercorso": componente["percorso"]["idPercorso"],
+            "titolo": componente["percorso"]["titolo"],
+            "colonne": list(componente["percorso"]["colonne"]),
+            "coppieConRigaAssente": 0,
+            "coppieLocalmenteIndefinite": 0,
+        }
+        for componente in componenti
+    ]
+    esempi: list[dict[str, Any]] = []
+    for uno, due in coppie:
+        i, j = uno - 1, due - 1
+        dettagli: list[dict[str, str]] = []
+        for k, componente in enumerate(componenti):
+            posizione_i = componente["posizioni"].get(i)
+            posizione_j = componente["posizioni"].get(j)
+            if posizione_i is None or posizione_j is None:
+                motivo = "riga_assente"
+                per_blocco[k]["coppieConRigaAssente"] += 1
+            elif componente["matrice"][posizione_i][posizione_j] is None:
+                motivo = "locale_indefinita"
+                per_blocco[k]["coppieLocalmenteIndefinite"] += 1
+            else:
+                # In un errore di copertura nessun percorso può fornire
+                # una distanza locale: segnaliamo un'incoerenza interna.
+                raise ValueError(
+                    "Diagnostica incoerente: una coppia dichiarata priva "
+                    "di contributi ha una distanza locale definita."
+                )
+            if len(esempi) < 12:
+                dettagli.append({
+                    "idPercorso": componente["percorso"]["idPercorso"],
+                    "titolo": componente["percorso"]["titolo"],
+                    "motivo": motivo,
+                })
+        if len(esempi) < 12:
+            esempi.append({"righe": [uno, due], "blocchi": dettagli})
+    return {
+        "numeroCoppie": len(coppie),
+        "perBlocco": per_blocco,
+        "esempi": esempi,
+        "nota": (
+            "Riga assente: almeno una osservazione non appartiene al "
+            "risultato locale del blocco. Distanza locale indefinita: "
+            "entrambe le righe sono presenti, ma la misura non produce "
+            "una dissimilarita' utilizzabile per la coppia. "
+            "Nessuno dei due casi equivale a distanza zero."
+        ),
+    }
+
+
+def _diagnostica_sensibilita_pesi(
+    componenti: list[dict[str, Any]],
+    matrice_finale: list[list[float]],
+) -> dict[str, Any]:
+    """Esperimenti CONTROFATTUALI sui pesi, senza modificare la matrice.
+
+    Per ciascun blocco k si valutano w_k/2 e 2*w_k, lasciando tutte
+    le dissimilarita' locali e le loro normalizzazioni invariate.
+    Il confronto per omissione (w_k -> 0) viene definito solo se un
+    altro blocco rimane disponibile per la coppia considerata.
+    """
+    n = len(matrice_finale)
+    totale_coppie = n * (n - 1) // 2
+    if not componenti:
+        raise ValueError("La diagnostica richiede almeno un blocco di confronto.")
+    schede: list[dict[str, Any]] = []
+    for componente in componenti:
+        percorso = componente["percorso"]
+        schede.append({
+            "idPercorso": percorso["idPercorso"],
+            "titolo": percorso["titolo"],
+            "pesoOriginale": float(percorso["pesoAggregazione"]),
+            "coppieDefinite": 0,
+            "coppieNonDisponibili": 0,
+            "coppieLocaliNulle": 0,
+            "coppieLocaliPositive": 0,
+            "sommaLocali": 0.0,
+            "fattoreMezzo": {"somma": 0.0, "massima": 0.0, "coppieVariate": 0},
+            "fattoreDoppio": {"somma": 0.0, "massima": 0.0, "coppieVariate": 0},
+            "senzaBlocco": {
+                "somma": 0.0, "massima": 0.0, "coppieVariate": 0,
+                "coppieConfrontabili": 0,
+                "coppieSenzaAltroContributo": 0,
+            },
+        })
+    for i in range(n):
+        for j in range(i + 1, n):
+            disponibili: list[tuple[int, float, float]] = []
+            for k, componente in enumerate(componenti):
+                posizione_i = componente["posizioni"].get(i)
+                posizione_j = componente["posizioni"].get(j)
+                valore = (
+                    componente["matrice"][posizione_i][posizione_j]
+                    if posizione_i is not None and posizione_j is not None
+                    else None
+                )
+                scheda = schede[k]
+                if valore is None:
+                    scheda["coppieNonDisponibili"] += 1
+                    continue
+                distanza = float(valore)
+                peso = scheda["pesoOriginale"]
+                scheda["coppieDefinite"] += 1
+                scheda["sommaLocali"] += distanza
+                if abs(distanza) <= 1e-12:
+                    scheda["coppieLocaliNulle"] += 1
+                else:
+                    scheda["coppieLocaliPositive"] += 1
+                disponibili.append((k, peso, distanza))
+            if not disponibili:
+                raise ValueError("La sensibilità non è definita per coppie prive di blocchi.")
+            base = float(matrice_finale[i][j])
+            massimo = max(w for _, w, _ in disponibili)
+            # I pesi di una coppia sono tutti divisi per lo stesso
+            # massimo, senza trasformare un peso originario in inf.
+            relativi = [w / massimo for _, w, _ in disponibili]
+            somma_pesi = math.fsum(relativi)
+            somma_pesata = math.fsum(
+                r * v for r, (_, _, v) in zip(relativi, disponibili)
+            )
+
+            # Riepiloghi prefix/suffix per la rimozione del blocco:
+            # evita la sottrazione di pesi quasi uguali (catastrofica
+            # per 1e308 e 1e-308) e resta lineare nel numero di blocchi.
+            # Stato = (massimo del segmento, somma pesi relativa,
+            #          somma relativa dei prodotti peso*distanza).
+            def estendi(
+                stato: tuple[float, float, float],
+                peso: float,
+                distanza: float,
+            ) -> tuple[float, float, float]:
+                max_precedente, somma, pesata = stato
+                if max_precedente == 0:
+                    return peso, 1.0, distanza
+                massimo_locale = max(max_precedente, peso)
+                precedente = max_precedente / massimo_locale
+                nuovo = peso / massimo_locale
+                return (
+                    massimo_locale,
+                    math.fsum((somma * precedente, nuovo)),
+                    math.fsum((pesata * precedente, nuovo * distanza)),
+                )
+
+            def unisci(
+                primo: tuple[float, float, float],
+                secondo: tuple[float, float, float],
+            ) -> tuple[float, float, float]:
+                if primo[0] == 0:
+                    return secondo
+                if secondo[0] == 0:
+                    return primo
+                massimo_locale = max(primo[0], secondo[0])
+                a = primo[0] / massimo_locale
+                b = secondo[0] / massimo_locale
+                return (
+                    massimo_locale,
+                    math.fsum((primo[1] * a, secondo[1] * b)),
+                    math.fsum((primo[2] * a, secondo[2] * b)),
+                )
+
+            vuoto = (0.0, 0.0, 0.0)
+            prefissi = [vuoto]
+            for _, peso, valore in disponibili:
+                prefissi.append(estendi(prefissi[-1], peso, valore))
+            suffissi = [vuoto] * (len(disponibili) + 1)
+            for posizione in range(len(disponibili) - 1, -1, -1):
+                _, peso, valore = disponibili[posizione]
+                suffissi[posizione] = unisci(
+                    (peso, 1.0, valore), suffissi[posizione + 1]
+                )
+
+            for posizione, (k, peso, valore) in enumerate(disponibili):
+                scheda = schede[k]
+                relativo = relativi[posizione]
+                for fattore, chiave in ((0.5, "fattoreMezzo"), (2.0, "fattoreDoppio")):
+                    variazione_peso = (fattore - 1) * relativo
+                    alternativo = math.fsum((
+                        somma_pesata, variazione_peso * valore
+                    )) / math.fsum((somma_pesi, variazione_peso))
+                    variazione = abs(alternativo - base)
+                    dati = scheda[chiave]
+                    dati["somma"] += variazione
+                    dati["massima"] = max(dati["massima"], variazione)
+                    if variazione > 1e-12:
+                        dati["coppieVariate"] += 1
+                altri = unisci(prefissi[posizione], suffissi[posizione + 1])
+                senza = scheda["senzaBlocco"]
+                if altri[0] > 0:
+                    alternativo = altri[2] / altri[1]
+                    variazione = abs(alternativo - base)
+                    senza["coppieConfrontabili"] += 1
+                    senza["somma"] += variazione
+                    senza["massima"] = max(senza["massima"], variazione)
+                    if variazione > 1e-12:
+                        senza["coppieVariate"] += 1
+                else:
+                    senza["coppieSenzaAltroContributo"] += 1
+
+    rapporti: list[dict[str, Any]] = []
+    blocchi_nulli: list[dict[str, Any]] = []
+    for scheda in schede:
+        numero = scheda["coppieDefinite"]
+        scheda["distanzaLocaleMedia"] = scheda.pop("sommaLocali") / numero if numero else None
+        scheda["sempreNulloSulleCoppieDefinite"] = (
+            numero > 0 and scheda["coppieLocaliPositive"] == 0
+        )
+        for nome, fattore in (("fattoreMezzo", 0.5), ("fattoreDoppio", 2.0)):
+            valore = scheda.pop(nome)
+            scheda[nome] = {
+                "fattorePeso": fattore,
+                "coppieVariate": valore["coppieVariate"],
+                "variazioneMediaAssoluta": (
+                    valore["somma"] / totale_coppie if totale_coppie else 0.0
+                ),
+                "variazioneMassimaAssoluta": valore["massima"],
+            }
+        senza = scheda["senzaBlocco"]
+        n_confrontabili = senza["coppieConfrontabili"]
+        scheda["senzaBlocco"] = {
+            "coppieConfrontabili": n_confrontabili,
+            "coppieSenzaAltroContributo": senza["coppieSenzaAltroContributo"],
+            "coppieVariate": senza["coppieVariate"],
+            "variazioneMediaAssoluta": (
+                senza["somma"] / n_confrontabili if n_confrontabili else None
+            ),
+            "variazioneMassimaAssoluta": (
+                senza["massima"] if n_confrontabili else None
+            ),
+        }
+        rapporti.append(scheda)
+        if scheda["sempreNulloSulleCoppieDefinite"]:
+            blocchi_nulli.append({
+                "idPercorso": scheda["idPercorso"],
+                "titolo": scheda["titolo"],
+                "peso": scheda["pesoOriginale"],
+                "coppieDefinite": numero,
+                "coppieNonDisponibili": scheda["coppieNonDisponibili"],
+                "coppieConAltriBlocchi": n_confrontabili,
+                "attenuazioneMassimaRimuovendolo": (
+                    senza["massima"] if n_confrontabili else None
+                ),
+            })
+    return {
+        "metodo": (
+            "Modifica un solo peso globale per volta con i fattori 0.5 e 2, "
+            "mantenendo invariati dati, misure, pesi interni, mancanti e "
+            "normalizzazioni locali. Le variazioni assolute sono misurate "
+            "rispetto alla matrice scelta. La media per i fattori positivi "
+            "usa tutte le coppie distinte (incluse quelle senza il blocco, "
+            "la cui variazione è zero). La rimozione ipotetica w=0 usa "
+            "solo coppie con almeno un altro contributo disponibile e "
+            "non costituisce un peso ammissibile nel piano corrente."
+        ),
+        "tolleranzaZero": 1e-12,
+        "coppieTotali": totale_coppie,
+        "numeroBlocchi": len(componenti),
+        "perBlocco": rapporti,
+        "blocchiSempreNulli": blocchi_nulli,
+    }
+
+
+def calcola_matrice(risultato: dict[str, Any], interpretazione: dict[str, Any]) -> dict[str, Any]:
+    piano = crea_piano_confronto(risultato, interpretazione)
+    percorsi = piano["percorsi"]
+    if not piano["completo"] or not percorsi:
+        raise ValueError("Completa le informazioni richieste prima di calcolare la matrice.")
+    if not all(percorso["calcolo"]["disponibile"] for percorso in percorsi):
+        raise ValueError("Almeno un percorso non è ancora calcolabile.")
+
+    def calcola(percorso: dict[str, Any]) -> dict[str, Any]:
+        if percorso["tipo"] == "gower":
+            return calcola_matrice_gower(risultato, interpretazione)
+        if percorso["tipo"] == "numerico":
+            return calcola_matrice_numerica(risultato, interpretazione)
+        return _calcola_matrice_specializzata(risultato, interpretazione, percorso)
+
+    if len(percorsi) == 1:
+        # Anche un unico percorso deve produrre valori finali in [0,1].
+        try:
+            singolo = calcola(percorsi[0])
+            normalizzata, descrizione, diagnostica_normalizzazione = (
+                _normalizza_per_aggregazione_con_diagnostica(
+                    singolo, percorsi[0]["normalizzazione"]
+                )
+            )
+        except ValueError as errore:
+            if isinstance(errore, IncompatibilitaCalcolo):
+                raise
+            percorso = percorsi[0]
+            problema = {
+                "gravita": "bloccante",
+                "ambito": "percorso",
+                "nome": percorso["titolo"],
+                "idPercorso": percorso["idPercorso"],
+                "colonne": list(percorso["colonne"]),
+                "messaggio": str(errore),
+                "decisioniPossibili": _azioni_rapporto_problema(str(errore)),
+            }
+            raise IncompatibilitaCalcolo(
+                f"Il blocco “{percorso['titolo']}” non è calcolabile: {errore}",
+                _rapporto_errori_percorsi([problema]),
+            ) from errore
+        etichette = singolo["etichette"]
+        try:
+            singolo["diagnosticaFinale"] = _valida_matrice_finale(normalizzata, etichette)
+        except IncompatibilitaCalcolo as errore:
+            coppie = errore.rapportoProblemi.get("coppieNonConfrontabili", [])
+            if coppie:
+                errore.rapportoProblemi["analisiCopertura"] = (
+                    _analisi_copertura_non_confrontabili(
+                        [{
+                            "percorso": percorsi[0],
+                            "matrice": normalizzata,
+                            # Nel ramo con un solo percorso, gli indici
+                            # del rapporto sono riferiti alle righe rimaste,
+                            # non alle posizioni del CSV originario.
+                            "posizioni": {
+                                indice: indice for indice in range(len(normalizzata))
+                            },
+                        }],
+                        coppie,
+                    )
+                )
+            raise
+        singolo["diagnosticaFinale"]["sensibilitaPesi"] = _diagnostica_sensibilita_pesi(
+            [{
+                "percorso": percorsi[0],
+                "matrice": normalizzata,
+                "posizioni": {
+                    indice: posizione
+                    for posizione, indice in enumerate(singolo["indiciRighe"])
+                },
+            }], normalizzata
+        )
+        for nullo in singolo["diagnosticaFinale"]["sensibilitaPesi"]["blocchiSempreNulli"]:
+            singolo["diagnosticaFinale"]["avvisi"].append(
+                f"Il blocco “{nullo['titolo']}” ha distanza locale nulla in "
+                f"tutte le {nullo['coppieDefinite']} coppie confrontabili. "
+                "È un contributo valido, non un valore mancante."
+            )
+        singolo["diagnosticaMancantiSemantici"] = piano["diagnosticaMancantiSemantici"]
+        singolo["pesaturaGlobale"] = piano["pesaturaGlobale"]
+        if diagnostica_normalizzazione["coppieSaturate"]:
+            singolo["diagnosticaFinale"]["avvisi"].append(
+                f"{diagnostica_normalizzazione['coppieSaturate']} coppie sono "
+                "saturate a 1 dalla normalizzazione robusta."
+            )
+        singolo["normalizzazioneFinale"] = diagnostica_normalizzazione
+        singolo["matrice"] = normalizzata
+        singolo["limiteAggregazione"] = 1.0
+        singolo["csv"] = crea_csv(
+            ["Riga", *etichette],
+            [[etichetta, *riga] for etichetta, riga in zip(etichette, normalizzata)],
+        )
+        singolo["nota"] += f" Normalizzazione finale: {descrizione}."
+        return singolo
+
+    n = len(risultato["originale"]["righe"])
+    if n > 1000:
+        raise ValueError("La matrice completa è limitata a 1000 righe per evitare di bloccare il browser.")
+    componenti: list[dict[str, Any]] = []
+    errori_percorsi: list[dict[str, Any]] = []
+    for percorso in percorsi:
+        try:
+            risultato_percorso = calcola(percorso)
+            matrice_normalizzata, normalizzazione, diagnostica_normalizzazione = (
+                _normalizza_per_aggregazione_con_diagnostica(
+                    risultato_percorso, percorso["normalizzazione"]
+                )
+            )
+        except ValueError as errore:
+            errori_percorsi.append({
+                "gravita": "bloccante",
+                "ambito": "percorso",
+                "nome": percorso["titolo"],
+                "idPercorso": percorso["idPercorso"],
+                "colonne": list(percorso["colonne"]),
+                "messaggio": str(errore),
+                "decisioniPossibili": _azioni_rapporto_problema(str(errore)),
+            })
+            continue
+        componenti.append({
+            "percorso": percorso,
+            "risultato": risultato_percorso,
+            "matrice": matrice_normalizzata,
+            "posizioni": {
+                indice_originale: posizione
+                for posizione, indice_originale in enumerate(risultato_percorso["indiciRighe"])
+            },
+            "normalizzazione": normalizzazione,
+            "diagnosticaNormalizzazione": diagnostica_normalizzazione,
+        })
+    if errori_percorsi:
+        raise IncompatibilitaCalcolo(
+            f"Il calcolo è sospeso: {len(errori_percorsi)} blocchi presentano "
+            "problemi. Consulta il rapporto completo e modifica le scelte.",
+            _rapporto_errori_percorsi(errori_percorsi),
+        )
+
+    matrice_finale: list[list[float | None]] = [[0.0 for _ in range(n)] for _ in range(n)]
+    coppie_con_copertura_parziale = 0
+    coppie_con_solo_un_percorso = 0
+    contributi_minimi = len(componenti)
+    contributi_massimi = 0
+    for i in range(n):
+        for k in range(i + 1, n):
+            contributi_validi: list[tuple[float, float]] = []
+            percorsi_disponibili = 0
+            for componente in componenti:
+                posizione_i = componente["posizioni"].get(i)
+                posizione_k = componente["posizioni"].get(k)
+                if posizione_i is None or posizione_k is None:
+                    continue
+                valore = componente["matrice"][posizione_i][posizione_k]
+                if valore is None:
+                    continue
+                peso = float(componente["percorso"]["pesoAggregazione"])
+                contributi_validi.append((peso, float(valore)))
+                percorsi_disponibili += 1
+            contributi_minimi = min(contributi_minimi, percorsi_disponibili)
+            contributi_massimi = max(contributi_massimi, percorsi_disponibili)
+            if 0 < percorsi_disponibili < len(componenti):
+                coppie_con_copertura_parziale += 1
+                if percorsi_disponibili == 1:
+                    coppie_con_solo_un_percorso += 1
+            distanza = _media_pesata_stabile(contributi_validi)
+            matrice_finale[i][k] = distanza
+            matrice_finale[k][i] = distanza
+
+    etichette = _etichette_righe(risultato, interpretazione)
+    try:
+        diagnostica_finale = _valida_matrice_finale(matrice_finale, etichette)
+    except IncompatibilitaCalcolo as errore:
+        coppie = errore.rapportoProblemi.get("coppieNonConfrontabili", [])
+        if coppie:
+            errore.rapportoProblemi["analisiCopertura"] = (
+                _analisi_copertura_non_confrontabili(componenti, coppie)
+            )
+        raise
+    diagnostica_finale["sensibilitaPesi"] = _diagnostica_sensibilita_pesi(
+        componenti, matrice_finale
+    )
+    for nullo in diagnostica_finale["sensibilitaPesi"]["blocchiSempreNulli"]:
+        attenuazione = nullo["attenuazioneMassimaRimuovendolo"]
+        diagnostica_finale["avvisi"].append(
+            f"Il blocco “{nullo['titolo']}” (peso {nullo['peso']:.6g}) "
+            f"ha distanza locale nulla in tutte le {nullo['coppieDefinite']} "
+            "coppie in cui contribuisce. È mantenuto nel denominatore e "
+            "può attenuare le distanze degli altri blocchi."
+            + (
+                f" Scostamento massimo dalla matrice corrente, rimuovendolo "
+                f"solo per le coppie ancora confrontabili: {attenuazione:.6g}."
+                if attenuazione is not None else
+                " La sua rimozione lascerebbe tutte queste coppie senza "
+                "altri contributi."
+            )
+        )
+    diagnostica_finale["coppieCoperturaParziale"] = coppie_con_copertura_parziale
+    diagnostica_finale["coppieConSoloUnPercorso"] = coppie_con_solo_un_percorso
+    diagnostica_finale["minContributiPerCoppia"] = contributi_minimi
+    diagnostica_finale["maxContributiPerCoppia"] = contributi_massimi
+    if coppie_con_copertura_parziale:
+        diagnostica_finale["avvisi"].append(
+            f"{coppie_con_copertura_parziale} coppie usano meno di "
+            f"{len(componenti)} blocchi; {coppie_con_solo_un_percorso} "
+            "coppie sono confrontate con un solo blocco. "
+            "La media pesata è rinormalizzata sui soli contributi "
+            "effettivamente disponibili: non si è sostituita alcuna "
+            "distanza mancante con zero. Le coppie possono utilizzare "
+            "informazioni differenti."
+        )
+    for componente in componenti:
+        numero_sature = componente["diagnosticaNormalizzazione"]["coppieSaturate"]
+        if numero_sature:
+            diagnostica_finale["avvisi"].append(
+                f"Percorso “{componente['percorso']['titolo']}”: "
+                f"{numero_sature} coppie locali saturate a 1 dalla scala robusta."
+            )
+    righe_csv = [[etichetta, *riga] for etichetta, riga in zip(etichette, matrice_finale)]
+    contributi = [
+        {
+            "idPercorso": componente["percorso"]["idPercorso"],
+            "titolo": componente["percorso"]["titolo"],
+            "metodo": componente["percorso"]["metodo"],
+            "peso": componente["percorso"]["pesoAggregazione"],
+            "numeroCaratteristiche": componente["percorso"]["numeroCaratteristiche"],
+            "originePeso": componente["percorso"]["originePesoAggregazione"],
+            "normalizzazione": componente["normalizzazione"],
+            "diagnosticaNormalizzazione": componente["diagnosticaNormalizzazione"],
+        }
+        for componente in componenti
+    ]
+    dettagli = "; ".join(
+        f"{contributo['titolo']}: peso {format(float(contributo['peso']), '.6g')}, "
+        f"{contributo['normalizzazione']}"
+        for contributo in contributi
+    )
+    return {
+        "metodo": "Dissimilarità complessiva pesata",
+        "colonne": list(dict.fromkeys(
+            nome for percorso in percorsi for nome in percorso["colonne"]
+        )),
+        "etichette": etichette,
+        "matrice": matrice_finale,
+        "diagnosticaFinale": diagnostica_finale,
+        "diagnosticaMancantiSemantici": piano["diagnosticaMancantiSemantici"],
+        "pesaturaGlobale": piano["pesaturaGlobale"],
+        "indiciRighe": list(range(n)),
+        "limiteAggregazione": 1.0,
+        "contributi": contributi,
+        "csv": crea_csv(["Riga", *etichette], righe_csv),
+        "nota": (
+            "Ogni percorso è riportato nell’intervallo [0,1] e la matrice finale è "
+            "la media pesata dei contributi disponibili per ciascuna coppia. "
+            + piano["pesaturaGlobale"]["descrizione"] + " "
+            + dettagli + "."
+        ),
+    }
+
+
+def _valore_csv(valore: Any) -> Any:
+    if valore is None:
+        return ""
+    if isinstance(valore, (int, float)) and not isinstance(valore, bool):
+        pulito = 0 if abs(float(valore)) < 1e-14 else float(valore)
+        return format(pulito, ".12g").replace(".", ",")
+    return str(valore)
+
+
+def crea_csv(intestazioni: list[str], righe: list[list[Any]]) -> str:
+    destinazione = io.StringIO(newline="")
+    scrittore = csv.writer(destinazione, delimiter=";", lineterminator="\n")
+    for riga in [intestazioni, *righe]:
+        scrittore.writerow([_valore_csv(valore) for valore in riga])
+    return destinazione.getvalue().rstrip("\n")
+
+
+RAPPORTO_FORMATO = "laboratorio-misure/rapporto-calcolo"
+RAPPORTO_VERSIONE_SCHEMA = 1
+RAPPORTO_REVISIONE_MOTORE = "20261114-fase7-sensibilita-pesi-v2"
+
+
+def _normalizza_json_rapporto(dato: Any) -> Any:
+    """JSON standard: valori non finiti nelle sole diagnostiche sono espliciti.
+
+    Un risultato di matrice non finito viene invece rifiutato dal calcolo
+    e dal validatore, prima di poter costruire il rapporto.
+    """
+    if isinstance(dato, float) and not math.isfinite(dato):
+        return {"valoreNonFinito": (
+            "NaN" if math.isnan(dato) else
+            "+Inf" if dato > 0 else "-Inf"
+        )}
+    if isinstance(dato, dict):
+        return {str(chiave): _normalizza_json_rapporto(valore)
+                for chiave, valore in dato.items()}
+    if isinstance(dato, (list, tuple)):
+        return [_normalizza_json_rapporto(valore) for valore in dato]
+    return dato
+
+
+def crea_rapporto_calcolo(
+    testo: str, scelte: list[dict[str, str]],
+    interpretazione: dict[str, Any], nome_file: str = "dati.csv", importazione: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Rapporto autosufficiente per ricalcolare la matrice sulla stessa logica.
+
+    Una sola origine dei calcoli: piano e matrice vengono ricalcolati con
+    gli stessi parametri, senza dedurre un significato dalle etichette.
+    Il file contiene intenzionalmente l'intero CSV originale.
+    """
+    if not isinstance(scelte, list) or not isinstance(interpretazione, dict):
+        raise ValueError("Le scelte e le risposte per il rapporto devono essere valide.")
+    if not isinstance(nome_file, str):
+        raise ValueError("Il nome del CSV deve essere una stringa.")
+    tabella = leggi_csv(testo, (importazione or {}).get("separatore"))
+    preparata = prepara_tabella(tabella, scelte)
+    piano = crea_piano_confronto(preparata, interpretazione)
+    if not piano["completo"]:
+        raise ValueError(
+            "Il rapporto completo è disponibile solo per un piano calcolabile. "
+            "Risolvi prima le domande e gli avvisi bloccanti."
+        )
+    risultato = calcola_matrice(preparata, interpretazione)
+    dati_configurazione = {
+        "sceltePreprocessing": scelte,
+        "risposteQuestionario": interpretazione,
+    }
+    if importazione is not None:
+        dati_configurazione["importazioneCSV"] = importazione
+    canonica = json.dumps(
+        dati_configurazione, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), allow_nan=False,
+    )
+    output = {
+        "formato": RAPPORTO_FORMATO,
+        "versioneSchema": RAPPORTO_VERSIONE_SCHEMA,
+        "revisioneMotore": RAPPORTO_REVISIONE_MOTORE,
+        "avvisoRiservatezza": (
+            "Questo file incorpora tutte le celle e le intestazioni del CSV "
+            "originale, comprese eventuali informazioni personali. "
+            "Conservalo e condividilo soltanto con destinatari autorizzati."
+        ),
+        "riproducibilita": {
+            "condizione": (
+                "A parità di CSV originale, opzioni confermate e revisione "
+                "della logica di calcolo, il piano e la matrice si possono "
+                "rigenerare. Versioni future del motore possono utilizzare "
+                "regole differenti; i controlli numerici rispettano le "
+                "tolleranze della validazione documentata."
+            ),
+            "sha256CsvOriginale": hashlib.sha256(
+                testo.encode("utf-8")
+            ).hexdigest(),
+            "sha256Configurazione": hashlib.sha256(
+                canonica.encode("utf-8")
+            ).hexdigest(),
+            "procedura": (
+                "leggi_csv(csvOriginale); prepara_tabella(tabella, "
+                "sceltePreprocessing); crea_piano_confronto(preparata, "
+                "risposteQuestionario); calcola_matrice(preparata, "
+                "risposteQuestionario)."
+            ),
+        },
+        "sorgente": {
+            "nomeFile": nome_file,
+            "csvOriginale": testo,
+            "separatoreRilevato": tabella["separatore"],
+            "intestazioni": tabella["intestazioni"],
+            "numeroRighe": len(tabella["righe"]),
+            "numeroColonne": len(tabella["intestazioni"]),
+        },
+        "configurazione": dati_configurazione,
+        "preprocessing": {
+            "riepilogo": preparata["riepilogo"],
+            "analisiColonne": preparata["colonne"],
+            "nota": (
+                "Le trasformazioni effettive utilizzate dalle singole misure "
+                "sono specificate nel campo piano.percorsi.preelaborazione; "
+                "non tutte le misure impiegano la tabella riscalata."
+            ),
+        },
+        "piano": piano,
+        "risultato": {
+            "metodo": risultato["metodo"],
+            "etichette": risultato["etichette"],
+            "colonne": risultato["colonne"],
+            "matrice": risultato["matrice"],
+            "csvMatrice": risultato["csv"],
+            "nota": risultato["nota"],
+            "contributi": risultato.get("contributi", []),
+            "pesaturaGlobale": risultato.get("pesaturaGlobale", piano["pesaturaGlobale"]),
+            "diagnosticaFinale": risultato["diagnosticaFinale"],
+            "diagnosticaMancantiSemantici": risultato["diagnosticaMancantiSemantici"],
+            "normalizzazioneFinale": risultato.get("normalizzazioneFinale"),
+            "limiteAggregazione": risultato.get("limiteAggregazione"),
+        },
+    }
+    return _normalizza_json_rapporto(output)
+
+
+def crea_rapporto_json(
+    testo: str, scelte_json: str = "[]", interpretazione_json: str = "{}",
+    nome_file: str = "dati.csv", importazione_json: str = "{}",
+) -> str:
+    try:
+        config = _configurazione_importazione(json.loads(importazione_json or "{}"))
+        with _usa_configurazione_importazione(config):
+            scelte = json.loads(scelte_json or "[]")
+            interpretazione = json.loads(interpretazione_json or "{}")
+            rapporto = crea_rapporto_calcolo(
+                testo, scelte, interpretazione, nome_file,
+                importazione=(config if json.loads(importazione_json or "{}") else None),
+            )
+            return json.dumps(
+                {"ok": True, "rapporto": rapporto}, ensure_ascii=False,
+                separators=(",", ":"), allow_nan=False,
+            )
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError) as errore:
+        return json.dumps(
+            {"ok": False, "errore": str(errore)}, ensure_ascii=False,
+            separators=(",", ":"), allow_nan=False,
+        )
+
+
+def anteprima_importazione_json(testo: str, importazione_json: str = "{}") -> str:
+    """Prelettura delle celle originali: nessuna tipizzazione o imputazione."""
+    try:
+        config = _configurazione_importazione(json.loads(importazione_json or "{}"))
+        rilevato = rileva_separatore(testo)
+        separatore = config["separatore"] or rilevato
+        # Il parsing puo' fallire per un separatore sbagliato: la
+        # schermata resta disponibile per scegliere un altro formato.
+        try:
+            tabella = leggi_csv(testo, separatore)
+        except ValueError as errore:
+            return json.dumps({
+                "ok": True, "separatoreRilevato": rilevato,
+                "separatore": separatore, "erroreAnteprima": str(errore),
+                "intestazioni": [], "righe": [], "numeroRighe": 0,
+                "conteggiMarcatori": {},
+            }, ensure_ascii=False)
+        simboli = {"", "na", "n/a", "null", "?", "nan"}
+        conteggi = {}
+        for riga in tabella["righe"]:
+            for valore in riga:
+                chiave = valore.strip().casefold()
+                if chiave in simboli:
+                    conteggi[chiave] = conteggi.get(chiave, 0) + 1
+        return json.dumps({
+            "ok": True, "separatoreRilevato": rilevato,
+            "separatore": separatore, "intestazioni": tabella["intestazioni"],
+            "righe": tabella["righe"][:8], "numeroRighe": len(tabella["righe"]),
+            "conteggiMarcatori": conteggi,
+        }, ensure_ascii=False, separators=(",", ":"))
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError) as errore:
+        return json.dumps({"ok": False, "errore": str(errore)}, ensure_ascii=False)
+
+
+def analizza_csv_json(testo: str, scelte_json: str = "[]", importazione_json: str = "{}") -> str:
+    try:
+        config = _configurazione_importazione(json.loads(importazione_json or "{}"))
+        with _usa_configurazione_importazione(config):
+            scelte = json.loads(scelte_json or "[]")
+            risultato = prepara_tabella(leggi_csv(testo, config["separatore"]), scelte)
+            return json.dumps({"ok": True, "risultato": risultato}, ensure_ascii=False, separators=(",", ":"))
+    except (ValueError, TypeError, json.JSONDecodeError) as errore:
+        return json.dumps({"ok": False, "errore": str(errore)}, ensure_ascii=False, separators=(",", ":"))
+
+
+def crea_csv_json(intestazioni_json: str, righe_json: str) -> str:
+    try:
+        intestazioni = json.loads(intestazioni_json)
+        righe = json.loads(righe_json)
+        return json.dumps(
+            {"ok": True, "csv": crea_csv(intestazioni, righe)},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    except (ValueError, TypeError, json.JSONDecodeError) as errore:
+        return json.dumps({"ok": False, "errore": str(errore)}, ensure_ascii=False, separators=(",", ":"))
+
+
+def crea_piano_json(testo: str, scelte_json: str = "[]", interpretazione_json: str = "{}", importazione_json: str = "{}") -> str:
+    try:
+        config = _configurazione_importazione(json.loads(importazione_json or "{}"))
+        with _usa_configurazione_importazione(config):
+            scelte = json.loads(scelte_json or "[]")
+            interpretazione = json.loads(interpretazione_json or "{}")
+            risultato = prepara_tabella(leggi_csv(testo, config["separatore"]), scelte)
+            piano = crea_piano_confronto(risultato, interpretazione)
+            return json.dumps({"ok": True, "piano": piano}, ensure_ascii=False, separators=(",", ":"))
+    except (ValueError, TypeError, json.JSONDecodeError) as errore:
+        return json.dumps({"ok": False, "errore": str(errore)}, ensure_ascii=False, separators=(",", ":"))
+
+
+def calcola_gower_json(testo: str, scelte_json: str = "[]", interpretazione_json: str = "{}", importazione_json: str = "{}") -> str:
+    try:
+        config = _configurazione_importazione(json.loads(importazione_json or "{}"))
+        with _usa_configurazione_importazione(config):
+            scelte = json.loads(scelte_json or "[]")
+            interpretazione = json.loads(interpretazione_json or "{}")
+            risultato = prepara_tabella(leggi_csv(testo, config["separatore"]), scelte)
+            gower = calcola_matrice_gower(risultato, interpretazione)
+            return json.dumps({"ok": True, "gower": gower}, ensure_ascii=False, separators=(",", ":"))
+    except (ValueError, TypeError, json.JSONDecodeError) as errore:
+        return json.dumps({"ok": False, "errore": str(errore)}, ensure_ascii=False, separators=(",", ":"))
+
+
+def calcola_matrice_json(testo: str, scelte_json: str = "[]", interpretazione_json: str = "{}", importazione_json: str = "{}") -> str:
+    try:
+        config = _configurazione_importazione(json.loads(importazione_json or "{}"))
+        with _usa_configurazione_importazione(config):
+            scelte = json.loads(scelte_json or "[]")
+            interpretazione = json.loads(interpretazione_json or "{}")
+            risultato = prepara_tabella(leggi_csv(testo, config["separatore"]), scelte)
+            matrice = calcola_matrice(risultato, interpretazione)
+            return json.dumps({"ok": True, "matrice": matrice}, ensure_ascii=False, separators=(",", ":"))
+    except IncompatibilitaCalcolo as errore:
+        return json.dumps(
+            {"ok": False, "errore": str(errore),
+             "rapportoProblemi": errore.rapportoProblemi},
+            ensure_ascii=False, separators=(",", ":"), allow_nan=False,
+        )
+    except (ValueError, TypeError, KeyError, json.JSONDecodeError) as errore:
+        return json.dumps({"ok": False, "errore": str(errore)}, ensure_ascii=False, separators=(",", ":"))
