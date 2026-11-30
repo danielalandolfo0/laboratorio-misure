@@ -4,7 +4,6 @@
   const $ = id => document.getElementById(id);
   const P = window.Preprocessing;
   let risultato = null;
-  const immaginiLocali = new Map();
   let tabellaOriginale = null;
   let testoOriginale = "";
   let scelte = [];
@@ -336,14 +335,13 @@
       insieme: "Un insieme di etichette nella stessa cella",
       ciclica: "Una quantità ciclica con periodo noto",
       risultato: "Un risultato da spiegare o prevedere",
-      immagine: "Un'immagine da mostrare",
       altro: "Qualcos’altro",
       ignoto: "Non lo so"
     })[ruolo] || ruolo;
   }
 
   function opzioniRuolo(selezionato) {
-    const ruoli = ["quantita", "livello", "presenza", "binaria", "categoria", "insieme", "ciclica", "identificativo", "data", "testo", "immagine", "risultato", "altro", "ignoto"];
+    const ruoli = ["quantita", "livello", "presenza", "binaria", "categoria", "insieme", "ciclica", "identificativo", "data", "testo", "risultato", "altro", "ignoto"];
     return ruoli.map(ruolo => `<option value="${ruolo}"${ruolo === selezionato ? " selected" : ""}>${etichettaRuolo(ruolo)}</option>`).join("");
   }
 
@@ -1359,17 +1357,6 @@
       const scelta = interpretazione.colonne[nome];
       if (!scelta?.mostra || scelta.ruolo === "risultato") return "";
       const valore = String(valori[indice] ?? "");
-      if (scelta.ruolo === "immagine") {
-        let indirizzo;
-        const locale = immaginiLocali.get(valore);
-        if (locale) indirizzo = {href: locale};
-        else {
-          try { indirizzo = new URL(valore); } catch (_) { return ""; }
-          if (indirizzo.protocol !== "https:") return "";
-        }
-        return '<figure><img loading="lazy" style="max-width:260px;max-height:220px" src="' +
-          escapeHtml(indirizzo.href) + '" alt="' + escapeHtml(nome) + '"><figcaption>' + escapeHtml(nome) + '</figcaption></figure>';
-      }
       return '<p><strong>' + escapeHtml(nome) + ':</strong> ' + escapeHtml(valore) + '</p>';
     }).join("");
     const graduatoria = etichette.map((etichetta, indice) => ({
@@ -1850,7 +1837,7 @@
     }).join("");
     $("selection-body").innerHTML = profili.map((profilo, indice) => {
       const risposta = interpretazione.colonne[profilo.nome];
-      const bloccata = risposta.ruolo === "risultato" || risposta.ruolo === "immagine";
+      const bloccata = risposta.ruolo === "risultato";
       return `<tr>
         <th scope="row">${escapeHtml(profilo.nome)}</th>
         <td>${escapeHtml(etichettaRuolo(risposta.ruolo))}</td>
@@ -2875,15 +2862,6 @@
 80,103,0,beta`;
 
   $("csv-file").addEventListener("change", evento => elaboraFile(evento.target.files[0]));
-  $("instance-images").addEventListener("change", evento => {
-    for (const indirizzo of immaginiLocali.values()) URL.revokeObjectURL(indirizzo);
-    immaginiLocali.clear();
-    for (const file of evento.target.files) {
-      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) continue;
-      immaginiLocali.set(file.name, URL.createObjectURL(file));
-    }
-    if (matriceCorrente) $("nearest-ranking").hidden = true;
-  });
   $("load-example-csv").addEventListener("click", () => elaboraTesto(esempio, "esempio.csv"));
   $("confirm-csv-import").addEventListener("click", confermaImportazione);
   $("edit-csv-import").addEventListener("click", modificaImportazione);
@@ -3090,7 +3068,7 @@
     if (!Number.isInteger(indice) || !risultato?.questionario?.colonne[indice]) return;
     const profilo = risultato.questionario.colonne[indice];
     interpretazione.colonne[profilo.nome].ruolo = evento.target.value;
-    if (["identificativo", "data", "testo", "immagine", "risultato"].includes(evento.target.value)) {
+    if (["identificativo", "data", "testo", "risultato"].includes(evento.target.value)) {
       interpretazione.colonne[profilo.nome].usa = false;
     }
     if (evento.target.value === "risultato") interpretazione.colonne[profilo.nome].mostra = false;
