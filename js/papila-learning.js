@@ -2,6 +2,7 @@
 
 (() => {
   const $ = id => document.getElementById(id);
+  const MEASURE_CATALOG = window.LearningMeasureCatalog;
   const escape = value => String(value ?? "").replace(/[&<>"']/g, character =>
     ({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[character]);
   let rows = [], numeric = [], selected = new Set(), current = [], answers = [], step = 0;
@@ -34,29 +35,74 @@
     return columns.every(key => rows.every(row => row[key] === "" || row[key] === "0" || row[key] === "1"));
   }
   function questionsFor(group) {
+    const answers = meaningAnswers.get(group.name) || {};
     if (group.columns.length === 1 && !isBinary(group.columns)) return [];
-    if (isBinary(group.columns)) return [{title:"Due assenze comuni devono contare come somiglianza?",choices:[
+    if (isBinary(group.columns)) return [{key:"absence",title:"Due assenze comuni devono contare come somiglianza?",choices:[
       ["yes","Sì, anche l’assenza comune indica somiglianza."],
       ["no","No, contano soprattutto le caratteristiche presenti."],
       ["unsure","Non sono sicuro."]]}];
-    return [
-      {title:"Se i pazienti differiscono su più caratteristiche, cosa conta di più?",choices:[
-        ["largest","Soprattutto la differenza più grande."],
-        ["together","L’insieme delle differenze."],
-        ["unsure","Non sono sicuro."]]},
-      {title:"Quando consideri tutte le differenze, come valuti quelle grandi?",choices:[
-        ["linear","Ogni scarto contribuisce in proporzione alla sua grandezza."],
-        ["amplify","Gli scarti grandi devono incidere più che in proporzione."],
-        ["unsure","Non sono sicuro."]]}
-    ];
+    const questions = [{key:"parts",title:"Queste colonne sono parti o percentuali di uno stesso totale?",choices:[["yes","Sì"],["no","No"],["unsure","Non sono sicuro"]]}];
+    if (answers.parts === "no" || answers.parts === "unsure") {
+      questions.push({key:"temporal",title:"Sono la stessa misura osservata in momenti successivi?",choices:[["yes","Sì"],["no","No"],["unsure","Non sono sicuro"]]});
+      if (answers.temporal === "yes" || answers.temporal === "unsure") questions.push({key:"alignment",title:"Due andamenti possono essere simili anche se uno avviene un po’ prima o dopo?",choices:[["flexible","Sì"],["aligned","No, contano gli stessi momenti"],["unsure","Non sono sicuro"]]});
+      if (answers.temporal === "no" || answers.temporal === "unsure") {
+        questions.push({key:"comparisonFocus",title:"Nel confrontare due pazienti, che cosa dovrebbe essere simile in questo blocco?",choices:[["values","I valori delle singole caratteristiche"],["ratio","Le proporzioni tra le caratteristiche"],["unsure","Non sono sicuro"]]});
+        if (answers.comparisonFocus) questions.push({key:"abundance",title:"In queste colonne, lo zero significa che quella caratteristica è assente?",choices:[["yes","Sì"],["no","No"],["unsure","Non sono sicuro"]]});
+      }
+    }
+    return questions;
+  }
+  function addMeasures(target,key) { for (const measure of MEASURE_CATALOG[key].measures) target.add(measure); }
+  function hasFullRank(columns,data) {
+    if (data.length <= columns.length) return false;
+    const vectors = data.map(row => columns.map(key => Number(row[key])));
+    const means = columns.map((_,j) => vectors.reduce((sum,row) => sum + row[j],0) / vectors.length);
+    const matrix = columns.map((_,i) => columns.map((__,j) => vectors.reduce((sum,row) => sum + (row[i]-means[i])*(row[j]-means[j]),0)));
+    let rank = 0;
+    for (let column=0; column<columns.length; column++) {
+      let pivot=rank;
+      for (let row=rank+1; row<columns.length; row++) if (Math.abs(matrix[row][column])>Math.abs(matrix[pivot][column])) pivot=row;
+      if (Math.abs(matrix[pivot][column])<1e-8) continue;
+      [matrix[rank],matrix[pivot]]=[matrix[pivot],matrix[rank]];
+      const value=matrix[rank][column];
+      for (let j=column;j<columns.length;j++) matrix[rank][j]/=value;
+      for (let row=rank+1;row<columns.length;row++) { const factor=matrix[row][column]; for(let j=column;j<columns.length;j++) matrix[row][j]-=factor*matrix[rank][j]; }
+      rank++;
+    }
+    return rank===columns.length;
   }
   function candidatesFor(group) {
-    if (!questionsFor(group).length) return ["manhattan"];
-    const answers = meaningAnswers.get(group.name) || [];
-    if (isBinary(group.columns)) return answers[0] === "yes" ? ["hamming"] : answers[0] === "no" ? ["jaccard"] : ["hamming","jaccard"];
-    if (answers[0] === "largest") return ["chebyshev"];
-    const sum = answers[1] === "linear" ? ["manhattan"] : answers[1] === "amplify" ? ["euclidean"] : ["manhattan","euclidean"];
-    return answers[0] === "together" ? sum : ["chebyshev",...sum];
+    const answers = meaningAnswers.get(group.name) || {};
+    if (isBinary(group.columns)) return answers.absence === "yes" ? ["hamming"] : answers.absence === "no" ? ["jaccard"] : ["hamming","jaccard"];
+    const candidates = new Set();
+    if (group.columns.length === 1) addMeasures(candidates,"numeric");
+    else if (answers._skipped) for (const key of ["parts","temporal_aligned","temporal_flexible","profile_trend","numeric","profile_ratio","abundance"]) addMeasures(candidates,key);
+    else {
+      if (answers.parts === "yes" || answers.parts === "unsure") addMeasures(candidates,"parts");
+      if (answers.parts !== "yes") {
+        if (answers.temporal === "yes" || answers.temporal === "unsure") {
+          if (answers.alignment === "aligned" || answers.alignment === "unsure") addMeasures(candidates,"temporal_aligned");
+          if (answers.alignment === "flexible" || answers.alignment === "unsure") addMeasures(candidates,"temporal_flexible");
+        }
+        if (answers.temporal !== "yes") {
+          addMeasures(candidates,"profile_trend");
+          if (answers.comparisonFocus === "values" || answers.comparisonFocus === "unsure") addMeasures(candidates,"numeric");
+          if (answers.comparisonFocus === "ratio" || answers.comparisonFocus === "unsure") addMeasures(candidates,"profile_ratio");
+          if (answers.abundance === "yes" || answers.abundance === "unsure") addMeasures(candidates,"abundance");
+        }
+      }
+    }
+    const data = rows.filter(row => group.columns.every(key => row[key] !== "" && Number.isFinite(Number(row[key]))));
+    const values = data.flatMap(row => group.columns.map(key => Number(row[key])));
+    let measures = [...candidates];
+    if (group.columns.length === 1) measures = measures.filter(id => !["chebyshev","minkowski","mahalanobis"].includes(id));
+    if (values.some(value => value < 0)) measures = measures.filter(id => !["canberra","braycurtis","hellinger","jensen_shannon","aitchison"].includes(id));
+    if (values.some(value => value <= 0)) measures = measures.filter(id => id !== "aitchison");
+    if (group.columns.length > 1 && !hasFullRank(group.columns,data)) measures = measures.filter(id => id !== "mahalanobis");
+    const vectors = data.map(row => group.columns.map(key => Number(row[key])));
+    if (vectors.some(vector => vector.every(value => value === 0))) measures = measures.filter(id => id !== "cosine");
+    if (vectors.some(vector => vector.every(value => value === vector[0]))) measures = measures.filter(id => id !== "correlation");
+    return measures;
   }
   function renderMeaning() {
     const group = meaningGroups[meaningIndex];
@@ -72,12 +118,12 @@
       return;
     }
     const question = questions[meaningQuestion];
-    const chosen = (meaningAnswers.get(group.name) || [])[meaningQuestion];
+    const chosen = (meaningAnswers.get(group.name) || {})[question.key];
     $("papila-measures").innerHTML = '<div class="meaning-item papila-question"><h3>' + escape(group.name) + '</h3><p>' + group.columns.map(escape).join(' · ') + '</p><p>Domanda ' + (meaningQuestion + 1) + ' di ' + questions.length + '</p><h4>' + escape(question.title) + '</h4>' + question.choices.map(([value,label]) => '<button type="button" class="papila-answer" data-answer="' + value + '"' + (value === chosen ? ' aria-current="true"' : '') + '>' + escape(label) + '</button>').join('') + '</div>';
   }
   function nextMeaning() {
     const group = meaningGroups[meaningIndex];
-    if (group && meaningQuestion + 1 < questionsFor(group).length && (meaningAnswers.get(group.name) || [])[0] !== "largest") meaningQuestion++;
+    if (group && meaningQuestion + 1 < questionsFor(group).length) meaningQuestion++;
     else { meaningIndex++; meaningQuestion = 0; }
     renderMeaning();
   }
@@ -153,7 +199,7 @@
     $("papila-scaling").innerHTML = groupsFor(selectedKeys).map(({name,columns}) => {
       const binary = isBinary(columns);
       const value = binary ? "none" : scalings.get(name) || "minmax";
-      return '<label class="meaning-item"><strong>' + escape(name) + '</strong> · ' + columns.map(escape).join(' · ') + '<br><select class="papila-scale" data-group="' + escape(name) + '"' + (binary ? ' disabled' : '') + '><option value="minmax"' + (value === 'minmax' ? ' selected' : '') + '>Min–max (suggerito)</option><option value="zscore"' + (value === 'zscore' ? ' selected' : '') + '>Z-score</option><option value="robust"' + (value === 'robust' ? ' selected' : '') + '>Mediana e IQR</option><option value="none"' + (value === 'none' ? ' selected' : '') + '>Valori originali' + (binary ? ' · dati binari' : '') + '</option></select></label>';
+      return '<label class="meaning-item"><strong>' + escape(name) + '</strong> · ' + columns.map(escape).join(' · ') + '<br><select class="papila-scale" data-group="' + escape(name) + '"' + (binary ? ' disabled' : '') + '><option value="minmax"' + (value === 'minmax' ? ' selected' : '') + '>Min–max (suggerito)</option><option value="zscore"' + (value === 'zscore' ? ' selected' : '') + '>Z-score</option><option value="robust"' + (value === 'robust' ? ' selected' : '') + '>Mediana e IQR</option><option value="maxabs"' + (value === 'maxabs' ? ' selected' : '') + '>Max-abs</option><option value="none"' + (value === 'none' ? ' selected' : '') + '>Valori originali' + (binary ? ' · dati binari' : '') + '</option></select></label>';
     }).join("");
     stage("papila-scaling-stage");
   });
@@ -171,15 +217,17 @@
     const answer = event.target.closest("button[data-answer]");
     if (answer) {
       const group = meaningGroups[meaningIndex];
-      const values = meaningAnswers.get(group.name) || [];
-      values[meaningQuestion] = answer.dataset.answer;
+      const question = questionsFor(group)[meaningQuestion];
+      const values = meaningAnswers.get(group.name) || {};
+      values[question.key] = answer.dataset.answer;
+      delete values._skipped;
       meaningAnswers.set(group.name,values);
       $("papila-meaning-error").hidden = true;
       nextMeaning();
     } else if (event.target.closest("#papila-question-continue")) nextMeaning();
   });
   $("papila-question-skip").addEventListener("click", () => {
-    meaningAnswers.set(meaningGroups[meaningIndex].name,[]);
+    meaningAnswers.set(meaningGroups[meaningIndex].name,{_skipped:true});
     meaningIndex++; meaningQuestion = 0; renderMeaning();
   });
   $("papila-question-back").addEventListener("click", () => {
@@ -187,7 +235,7 @@
     else if (meaningIndex > 0) {
       meaningIndex--;
       const previous = meaningGroups[meaningIndex];
-      meaningQuestion = questionsFor(previous).length === 2 && (meaningAnswers.get(previous.name) || [])[0] !== "largest" && (meaningAnswers.get(previous.name) || [])[0] !== undefined ? 1 : 0;
+      meaningQuestion = Math.max(0,questionsFor(previous).length - 1);
     } else { stage("papila-scaling-stage"); return; }
     renderMeaning();
   });
@@ -217,19 +265,21 @@
     $("papila-next").disabled = true;
   }
   $("papila-start").addEventListener("click", () => {
-    let combinations = 1;
     chosenGroups = meaningGroups.map(group => {
       const binary = isBinary(group.columns);
       const candidates = candidatesFor(group);
-      combinations *= candidates.length;
       return {...group,candidates,scaling:binary ? "none" : scalings.get(group.name) || "minmax"};
     });
-    if (combinations > 64) {
-      $("papila-meaning-error").textContent = "Sono rimaste " + combinations + " combinazioni di misure; il limite di calcolo è 64. Torna alle domande e specifica alcune risposte.";
+    const empty = chosenGroups.find(group => !group.candidates.length);
+    if (empty) {
+      $("papila-meaning-error").textContent = "Nessuna misura è compatibile con i dati del blocco “" + empty.name + "”. Controlla il blocco o il riscalamento.";
       $("papila-meaning-error").hidden = false;
       return;
     }
     $("papila-meaning-error").hidden = true;
+    try {
+      sessionStorage.setItem("laboratorio-misure:papila-config:v1",JSON.stringify({dataset:"papila",blocks:chosenGroups.map(group => ({id:group.name,columns:group.columns,candidateMeasures:group.candidates,scaling:group.scaling}))}));
+    } catch (_) { /* La sessione può non consentire la memorizzazione. */ }
     const complete = rows.filter(row => selectedKeys.every(key => row[key] !== "" && Number.isFinite(Number(row[key]))));
     if (complete.length < 3) return report("Con queste colonne restano meno di tre pazienti con dati completi.");
     rows = complete; rows.forEach((row,index) => { row._learningId = index + 1; });
@@ -259,6 +309,10 @@
             const mean = values.reduce((a,b) => a+b,0) / values.length;
             const sd = Math.sqrt(values.reduce((sum,value) => sum + (value-mean)**2,0) / values.length);
             return values.map(value => sd ? (value-mean)/sd : 0);
+          }
+          if (group.scaling === "maxabs") {
+            const maximum = Math.max(...values.map(Math.abs));
+            return values.map(value => maximum ? value / maximum : 0);
           }
           const sorted = [...values].sort((a,b) => a-b);
           const quantile = p => { const k=(sorted.length-1)*p, lo=Math.floor(k); return sorted[lo]+(sorted[Math.ceil(k)]-sorted[lo])*(k-lo); };

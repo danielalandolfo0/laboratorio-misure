@@ -40,17 +40,23 @@ const {chromium} = require("playwright");
     assert.match(await page.locator("#papila-question-progress").innerText(),/Blocco 2/);
     await page.locator("#papila-question-back").click();
     assert.match(await page.locator("#papila-question-progress").innerText(),/Blocco 1/);
-    let numericAnswers=0, answered=0;
+    await page.locator("#papila-question-skip").click();
+    assert.match(await page.locator("#papila-question-progress").innerText(),/Blocco 2/);
+    let answered=0;
     while (!await page.locator("#papila-start").isVisible()) {
       const options=page.locator("#papila-measures .papila-answer");
       if (!await options.count()) { await page.locator("#papila-question-continue").click(); continue; }
       const title=await page.locator("#papila-measures h4").innerText();
-      const choice=/assenze/i.test(title) ? "yes" : /più caratteristiche/i.test(title) ? "together" : numericAnswers++ % 2 ? "amplify" : "linear";
+      const choice=/assenze/i.test(title) ? "yes" : /parti o percentuali/i.test(title) ? "no" : /momenti successivi/i.test(title) ? "no" : /che cosa dovrebbe/i.test(title) ? "values" : /zero significa/i.test(title) ? "no" : "unsure";
       await page.locator('.papila-answer[data-answer="'+choice+'"]').click();
       answered++;
     }
     assert.ok(answered>=4);
     await page.locator("#papila-start").click();
+    const config=await page.evaluate(() => JSON.parse(sessionStorage.getItem("laboratorio-misure:papila-config:v1")));
+    const candidates=new Set(config.blocks.flatMap(block=>block.candidateMeasures));
+    for (const measure of ["minkowski","mahalanobis","canberra","braycurtis","hellinger","jensen_shannon","aitchison","cosine","pointwise","dtw","lcss"])
+      assert.equal(candidates.has(measure),true,"Misura PAPILA mancante: "+measure);
     assert.equal(await page.locator(".candidate-card").count(),3);
     assert.equal(await page.locator(".candidate-card img").count(),6);
     await page.waitForFunction(() => [...document.querySelectorAll('.candidate-card img')].some(img => img.complete && img.naturalWidth > 0),null,{timeout:30000});
