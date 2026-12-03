@@ -209,6 +209,10 @@
     return result;
   }
 
+  function configurationCount(options) {
+    return options.reduce((total,choices) => total * choices.length,1);
+  }
+
   function pairKey(first,second) {
     return first < second ? first + ":" + second : second + ":" + first;
   }
@@ -259,9 +263,9 @@
       if (!options.length) throw new Error('Nessuna misura calcolabile per il blocco “' + block.label + '”.');
       return {...block,options};
     });
-    const choices = configurations(prepared.map(block => block.options));
-    let best = null;
-    for (const choice of choices) {
+    const optionGroups = prepared.map(block => block.options);
+    const totalConfigurations = configurationCount(optionGroups);
+    const evaluate = choice => {
       const deltas = [];
       for (const constraint of constraints.retained) {
         const [a,b] = pairIndices(constraint.left,indexById);
@@ -269,8 +273,40 @@
         deltas.push(choice.map(option => option.matrix[a][b] - option.matrix[c][d]));
       }
       const fitted = optimizeWeights(deltas,prepared.length,gamma,lambda);
-      if (!best || fitted.objective < best.objective - 1e-12)
-        best = {choice,weights:fitted.weights,objective:fitted.objective};
+      return {choice:[...choice],weights:fitted.weights,objective:fitted.objective};
+    };
+    let best = null;
+    if (totalConfigurations <= 256) {
+      for (const choice of configurations(optionGroups)) {
+        const fitted = evaluate(choice);
+        if (!best || fitted.objective < best.objective - 1e-12) best = fitted;
+      }
+    } else {
+      // Per molti blocchi la ricerca cartesiana cresce esponenzialmente. Si usa
+      // una ricerca coordinata deterministica con più partenze, mantenendo una
+      // sola misura per blocco e riottimizzando ogni volta i pesi sul simplesso.
+      const starts = [optionGroups.map(options => options[0])];
+      const maximumOptions = Math.max(...optionGroups.map(options => options.length));
+      for (let seed=1; seed<Math.min(6,maximumOptions); seed++)
+        starts.push(optionGroups.map(options => options[seed % options.length]));
+      for (const start of starts) {
+        let current = evaluate(start);
+        for (let pass=0; pass<8; pass++) {
+          let improved = false;
+          for (let block=0; block<optionGroups.length; block++) {
+            let localBest = current;
+            for (const option of optionGroups[block]) {
+              if (option === current.choice[block]) continue;
+              const candidate = [...current.choice]; candidate[block] = option;
+              const fitted = evaluate(candidate);
+              if (fitted.objective < localBest.objective - 1e-12) localBest = fitted;
+            }
+            if (localBest !== current) { current = localBest; improved = true; }
+          }
+          if (!improved) break;
+        }
+        if (!best || current.objective < best.objective - 1e-12) best = current;
+      }
     }
     let respected = 0;
     const combined = (i,j) => sum(best.choice.map((option,r) => best.weights[r] * option.matrix[i][j]));
@@ -303,7 +339,8 @@
       total:answers.length,
       rate:respected / answers.length,
       objective:best.objective,
-      configurations:choices.length,
+      configurations:totalConfigurations,
+      searchStrategy:totalConfigurations <= 256 ? "exhaustive" : "coordinate_multistart",
       constraintsUsed:constraints.retained.length,
       contradictoryConstraintsRemoved:constraints.removed,
       rowIds:[...rowIds],
