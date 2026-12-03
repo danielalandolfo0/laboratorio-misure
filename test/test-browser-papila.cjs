@@ -40,6 +40,8 @@ const {chromium} = require("playwright");
     assert.match(await page.locator("#papila-question-progress").innerText(),/Blocco 2/);
     await page.locator("#papila-question-back").click();
     assert.match(await page.locator("#papila-question-progress").innerText(),/Blocco 1/);
+    await page.locator("#papila-question-skip").click();
+    assert.match(await page.locator("#papila-question-progress").innerText(),/Blocco 2/);
     let answered=0;
     while (!await page.locator("#papila-start").isVisible()) {
       const options=page.locator("#papila-measures .papila-answer");
