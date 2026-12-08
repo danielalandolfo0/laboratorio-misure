@@ -7,7 +7,7 @@
     braycurtis:"Bray–Curtis", hellinger:"Hellinger", jensen_shannon:"Jensen–Shannon",
     aitchison:"Aitchison", cosine:"Coseno", correlation:"Correlazione",
     pointwise:"Punto per punto", dtw:"DTW", lcss:"LCSS", hamming:"Hamming",
-    jaccard:"Jaccard", matching:"Matching", ordinal_steps:"Livelli ordinati",
+    jaccard:"Jaccard", custom_category:"Similarità personalizzata", matching:"Matching", ordinal_steps:"Livelli ordinati",
     exact:"Confronto esatto", hamming_string:"Hamming", levenshtein:"Levenshtein",
     damerau_levenshtein:"Damerau–Levenshtein", gower:"Gower"
   });
@@ -136,6 +136,7 @@
       }
       if (id === "dtw") return dtwDistance(a,b);
       if (id === "lcss") return lcssDistance(a,b);
+      if (id === "matching" || id === "exact") return sum(a.map((value,i) => value === b[i] ? 0 : 1)) / a.length;
       if (id === "hamming") return sum(a.map((value,i) => value === b[i] ? 0 : 1)) / a.length;
       if (id === "jaccard") {
         let intersection = 0, union = 0;
@@ -147,6 +148,22 @@
       }
       return null;
     };
+  }
+
+  function categoryMatrix(vectors, similarities) {
+    if (!Array.isArray(similarities) || vectors.some(v => v.length !== 1 || typeof v[0] !== "string")) throw new Error("Configurazione categoriale non valida.");
+    const categories = [...new Set(vectors.map(v => v[0]))];
+    const index = new Map(categories.map((c,i) => [c,i]));
+    const matrix = categories.map(() => categories.map(() => null));
+    categories.forEach((_,i) => { matrix[i][i] = 0; });
+    for (const {a,b,s} of similarities) {
+      const i = index.get(a), j = index.get(b);
+      if (i === undefined || j === undefined || i === j || matrix[i][j] !== null || !Number.isFinite(s) || s < 0 || s > 1)
+        throw new Error("Confronto categoriale non valido o duplicato.");
+      matrix[i][j] = matrix[j][i] = 1-s;
+    }
+    if (matrix.some(row => row.includes(null))) throw new Error("Completa tutti i confronti tra categorie.");
+    return vectors.map(a => vectors.map(b => matrix[index.get(a[0])][index.get(b[0])]));
   }
 
   function normalizedMatrix(vectors,measure) {
@@ -258,7 +275,7 @@
     const prepared = blocks.map(block => {
       const options = block.candidateMeasures.map(measure => ({
         measure,
-        matrix:normalizedMatrix(block.vectors,measure)
+        matrix:measure === "custom_category" ? categoryMatrix(block.vectors,block.categorySimilarities) : normalizedMatrix(block.vectors,measure)
       })).filter(option => option.matrix);
       if (!options.length) throw new Error('Nessuna misura calcolabile per il blocco “' + block.label + '”.');
       return {...block,options};
