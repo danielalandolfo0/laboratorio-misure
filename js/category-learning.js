@@ -79,7 +79,22 @@
       const result=window.LearningTrainer.train({rowIds:ids,blocks,answers});
       $("summary").textContent="Disuguaglianze rispettate: "+result.respected+" di "+result.total+".";
       $("result-table").replaceChildren(table(["Colonna","Misura","Peso"],result.blocks.map(b=>[b.label,b.measureLabel,(100*b.weight).toFixed(1)+"%"])));
-      const heading=document.createElement("h3");heading.textContent="Matrice dei ranghi";$("result-table").append(heading,table(labels.slice(0,1).concat(rows.map(r=>r[0])),result.rankMatrix.map((r,i)=>[rows[i][0],...r])));
+      const heading=document.createElement("h3");heading.textContent="Matrice dei ranghi";
+      const hint=document.createElement("p");hint.textContent="Seleziona un prodotto nelle intestazioni di riga o colonna per vedere la sua classifica.";
+      const matrix=table(labels.slice(0,1).concat(rows.map(r=>r[0])),result.rankMatrix.map((r,i)=>[rows[i][0],...r]));
+      const ranking=document.createElement("section");ranking.hidden=true;ranking.setAttribute("aria-live","polite");
+      function showRanking(index){
+        const title=document.createElement("h3");title.textContent="Prodotti più vicini a "+rows[index][0];
+        const reference=document.createElement("p");reference.textContent="Riferimento: "+rows[index].map((v,j)=>labels[j]+": "+v).join(" · ");
+        const ordered=rows.map((row,j)=>({row,j,rank:result.rankMatrix[index][j]})).filter(item=>item.j!==index).sort((a,b)=>a.rank-b.rank||a.j-b.j);
+        ranking.replaceChildren(title,reference,table(["Rango",...labels],ordered.map(item=>[item.rank,...item.row])));
+        ranking.hidden=false;ranking.scrollIntoView({block:"start",behavior:"smooth"});
+      }
+      function productButton(cell,index){
+        const button=document.createElement("button");button.type="button";button.textContent=rows[index][0];button.className="secondary-action";button.setAttribute("aria-label","Classifica del prodotto "+rows[index][0]);button.onclick=()=>showRanking(index);cell.replaceChildren(button);
+      }
+      rows.forEach((_,i)=>{productButton(matrix.tHead.rows[0].cells[i+1],i);productButton(matrix.tBodies[0].rows[i].cells[0],i);});
+      $("result-table").append(heading,hint,matrix,ranking);
     }catch(e){$("summary").textContent=e.message;}
   };
   $("restart").onclick=()=>location.reload();
