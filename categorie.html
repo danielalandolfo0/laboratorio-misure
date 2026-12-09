@@ -1,10 +1,84 @@
 <!doctype html>
-<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Categorie · Impara la misura</title><link rel="stylesheet" href="css/stile.css"><link rel="stylesheet" href="css/apprendimento.css"><style>
-#local input[type=range]{width:100%;accent-color:#2563eb} #pair{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin:20px 0} #pair strong{padding:20px;border:1px solid #ccd8e8;border-radius:12px;min-width:100px} #choices button{margin:8px} #global-cards{display:flex;gap:12px;flex-wrap:wrap} #global-cards button{flex:1;min-width:140px;padding:15px;white-space:pre-line} #global-cards button[aria-pressed=true]{outline:3px solid #2563eb} .data-table td,.data-table th{padding:8px} #result-table{overflow:auto}
-</style></head><body><header class="shell learning-header"><a class="back-link" href="index.html">Torna alla scelta del dataset</a><h1>Impara la misura · Categorie</h1></header><main class="shell learning-main">
-<section class="card setup-card" id="setup"><h2>Dataset di esempio: prodotti</h2><p>Le colonne Colore e Materiale rappresentano categorie; Prezzo è una quantità numerica. Scegli come confrontare ciascuna colonna.</p><div id="data" class="data-table-wrap"></div><button class="action" id="begin">Continua</button></section>
-<section class="card setup-card" id="meaning" hidden><p id="column-progress"></p><h2 id="column-title"></h2><p>Vuoi definire tu quanto sono simili le categorie?</p><div id="choices"><button class="action" id="custom">Definisci tu la somiglianza</button><button class="secondary-action" id="classic">Considera distinte tutte le categorie diverse</button></div></section>
-<section class="card setup-card" id="local" hidden><p id="local-progress" aria-live="polite"></p><h2>Quanto sono simili questi due valori?</h2><div id="pair"></div><label for="similarity">Similarità: <output id="score">0,50</output></label><input id="similarity" type="range" min="0" max="1" step="0.01" value="0.5"><div style="display:flex;justify-content:space-between"><span>0 · Per niente simili</span><span>1 · Equivalenti</span></div><div class="stage-actions"><button class="secondary-action" id="previous">Indietro</button><button class="action" id="confirm">Conferma e continua</button></div></section>
-<section class="card comparison-stage" id="global" hidden><p id="global-progress"></p><h2>Seleziona i due prodotti più simili</h2><div id="global-cards"></div><div class="stage-actions"><button class="secondary-action" id="skip">Salta</button><button class="action" id="next" disabled>Conferma e continua</button></div></section>
-<section class="card completion-card" id="result" hidden><h2>Misura appresa</h2><p id="summary"></p><div id="result-table"></div><button class="action" id="restart">Ricomincia</button></section><p id="error" role="alert" class="error" hidden></p>
-</main><script src="js/metric-learning.js?v=20261209-category"></script><script src="js/category-learning.js"></script></body></html>
+<html lang="it">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Prodotti · Impara dalle tue scelte</title>
+  <link rel="stylesheet" href="css/stile.css">
+  <link rel="stylesheet" href="css/apprendimento.css?v=20261209-category-flow">
+  <style>
+    .category-table{width:100%;border-collapse:collapse}.category-table th,.category-table td{padding:10px 12px;border-bottom:1px solid #dce4f0;text-align:left}
+    .category-note{color:var(--muted)} .category-scale select{min-width:220px}
+    #local-similarity input[type=range]{width:100%;accent-color:var(--blue)}
+    .category-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;max-width:620px;margin:20px auto}
+    .category-value{padding:22px;border:1px solid rgba(8,124,255,.2);border-radius:16px;background:rgba(8,124,255,.045);font-size:1.15rem;font-weight:800;text-align:center}
+    .similarity-labels{display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:.9rem}
+    .category-question{max-width:720px;margin:0 auto}.category-question button{display:block;width:100%;margin:10px 0;padding:13px;text-align:left;border:1px solid #cbd8ea;border-radius:12px;background:#fff;color:var(--ink);cursor:pointer}
+    .category-question button:hover,.category-question button:focus-visible{border-color:var(--blue)}
+    #product-candidates .candidate-content{white-space:normal}.product-fields{display:grid;gap:8px}.product-fields span{display:block}
+    .rank-table button{white-space:nowrap}
+    @media(max-width:620px){.category-pair{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<header class="shell learning-header">
+  <a class="back-link" href="index.html">Torna al laboratorio</a>
+  <p class="section-label">Impara dalle tue scelte</p>
+  <h1>Costruiamo una distanza per i prodotti</h1>
+  <p>Prima conferma blocchi e riscalamento. Poi rispondi alle domande sul significato dei dati; per le categorie puoi anche definire direttamente la loro similarità.</p>
+</header>
+<main class="shell learning-main">
+  <section class="card learning-intro">
+    <p class="section-label">Dataset di esempio</p><h2>Prodotti</h2>
+    <p>8 prodotti descritti da Colore, Materiale e Prezzo.</p>
+    <div id="dataset-preview" class="data-table-wrap"></div>
+  </section>
+
+  <section class="card setup-card" id="block-stage">
+    <p class="section-label">Fase 1 · Divisione in blocchi</p><h2>Conferma i blocchi proposti</h2>
+    <p class="stage-intro">Ogni caratteristica è proposta come blocco indipendente. In questo esempio i blocchi categoriali restano separati perché l'eventuale addestramento definisce una dissimilarità specifica per quella colonna.</p>
+    <div class="data-table-wrap"><table class="data-table category-table"><thead><tr><th>Colonna</th><th>Tipo</th><th>Blocco proposto</th></tr></thead><tbody id="block-body"></tbody></table></div>
+    <div class="stage-actions"><button class="action" id="confirm-blocks" type="button">Conferma i blocchi</button></div>
+  </section>
+
+  <section class="card setup-card" id="scaling-stage" hidden>
+    <p class="section-label">Fase 2 · Riscalamento</p><h2>Conferma il riscalamento proposto</h2>
+    <p class="stage-intro">Le categorie non vengono riscalate. Per il blocco numerico puoi scegliere il metodo da applicare prima del calcolo della distanza.</p>
+    <div class="data-table-wrap"><table class="data-table category-table"><thead><tr><th>Blocco</th><th>Tipo</th><th>Riscalamento</th></tr></thead><tbody id="scaling-body"></tbody></table></div>
+    <div class="stage-actions"><button class="secondary-action" data-back="block-stage" type="button">Indietro: blocchi</button><button class="action" id="confirm-scaling" type="button">Conferma il riscalamento</button></div>
+  </section>
+
+  <section class="card setup-card" id="meaning-stage" hidden>
+    <p class="section-label">Fase 3 · Significato dei blocchi</p><h2>Come devono essere confrontati?</h2>
+    <p class="stage-intro">Procedi un blocco alla volta. Le risposte servono a scegliere le dissimilarità compatibili; per un blocco categoriale puoi decidere di addestrarne direttamente la dissimilarità.</p>
+    <p id="meaning-progress" aria-live="polite"></p><div id="meaning-content"></div>
+    <p class="error" id="meaning-error" role="alert" hidden></p>
+    <div class="stage-actions"><button class="secondary-action" id="meaning-back" type="button">Indietro</button></div>
+  </section>
+
+  <section class="card setup-card" id="local-similarity" hidden>
+    <p class="section-label">Addestramento del blocco categoriale</p><p id="local-progress" aria-live="polite"></p>
+    <h2>Quanto sono simili questi due valori?</h2>
+    <div class="category-pair" id="category-pair"></div>
+    <label for="similarity">Similarità: <output id="score">0,50</output></label>
+    <input id="similarity" type="range" min="0" max="1" step="0.01" value="0.5">
+    <div class="similarity-labels"><span>0 · Per niente simili</span><span>1 · Equivalenti</span></div>
+    <div class="stage-actions"><button class="secondary-action" id="local-back" type="button">Indietro</button><button class="action" id="local-confirm" type="button">Conferma e continua</button></div>
+  </section>
+
+  <section class="card comparison-stage" id="comparison-stage" hidden>
+    <div class="comparison-heading"><div><p class="section-label" id="comparison-counter"></p><h2>Seleziona i due prodotti più simili</h2></div><div class="progress-track"><span id="comparison-progress"></span></div></div>
+    <div class="candidate-grid" id="product-candidates"></div>
+    <div class="comparison-actions"><button class="secondary-action" id="skip-comparison" type="button">Salta</button><button class="action" id="next-comparison" type="button" disabled>Conferma e continua</button></div>
+  </section>
+
+  <section class="card completion-card" id="completion-stage" hidden>
+    <p class="section-label">Distanza appresa</p><h2>Risultato</h2>
+    <p id="result-summary"></p><div id="result-measures" class="data-table-wrap"></div>
+    <div class="rank-result"><div class="rank-result-heading"><h3>Matrice dei ranghi</h3></div><div id="rank-wrap" class="rank-table-wrap"></div></div>
+    <section class="nearest-result" id="nearest-result" hidden><h3 id="nearest-title"></h3><div id="nearest-wrap" class="rank-table-wrap"></div></section>
+    <button class="action" id="restart" type="button">Ricomincia</button>
+  </section>
+</main>
+<script src="js/metric-learning.js?v=20261209-category-flow"></script>
+<script src="js/category-learning.js?v=20261209-category-flow"></script>
+</body></html>
