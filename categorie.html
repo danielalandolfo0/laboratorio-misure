@@ -27,7 +27,7 @@
   <p>Prima conferma blocchi e riscalamento. Poi rispondi alle domande sul significato dei dati; per le categorie puoi anche definire direttamente la loro similarità.</p>
 </header>
 <main class="shell learning-main">
-  <section class="card learning-intro">
+  <section class="card learning-intro" id="dataset-intro">
     <p class="section-label">Dataset di esempio</p><h2>Prodotti</h2>
     <p>8 prodotti descritti da Colore, Materiale e Prezzo.</p>
     <div id="dataset-preview" class="data-table-wrap"></div>
@@ -35,14 +35,14 @@
 
   <section class="card setup-card" id="block-stage">
     <p class="section-label">Fase 1 · Divisione in blocchi</p><h2>Conferma i blocchi proposti</h2>
-    <p class="stage-intro">Ogni caratteristica è proposta come blocco indipendente. In questo esempio i blocchi categoriali restano separati perché l'eventuale addestramento definisce una dissimilarità specifica per quella colonna.</p>
-    <div class="data-table-wrap"><table class="data-table category-table"><thead><tr><th>Colonna</th><th>Tipo</th><th>Blocco proposto</th></tr></thead><tbody id="block-body"></tbody></table></div>
+    <p class="stage-intro">Il sito propone inizialmente una colonna per blocco. Puoi riunire più colonne nello stesso blocco oppure lasciarle indipendenti.</p>
+    <div class="data-table-wrap"><table class="data-table category-table"><thead><tr><th>Colonna</th><th>Tipo</th><th>Come deve essere letta?</th></tr></thead><tbody id="block-body"></tbody></table></div>
     <div class="stage-actions"><button class="action" id="confirm-blocks" type="button">Conferma i blocchi</button></div>
   </section>
 
   <section class="card setup-card" id="scaling-stage" hidden>
     <p class="section-label">Fase 2 · Riscalamento</p><h2>Conferma il riscalamento proposto</h2>
-    <p class="stage-intro">Le categorie non vengono riscalate. Per il blocco numerico puoi scegliere il metodo da applicare prima del calcolo della distanza.</p>
+    <p class="stage-intro">Le colonne categoriali non vengono riscalate. Per ogni blocco che contiene quantità numeriche puoi scegliere il riscalamento; le componenti del blocco saranno poi portate su una scala comune prima di essere aggregate.</p>
     <div class="data-table-wrap"><table class="data-table category-table"><thead><tr><th>Blocco</th><th>Tipo</th><th>Riscalamento</th></tr></thead><tbody id="scaling-body"></tbody></table></div>
     <div class="stage-actions"><button class="secondary-action" data-back="block-stage" type="button">Indietro: blocchi</button><button class="action" id="confirm-scaling" type="button">Conferma il riscalamento</button></div>
   </section>
