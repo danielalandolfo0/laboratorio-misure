@@ -227,7 +227,7 @@
     }catch(error){$("result-summary").textContent=error.message;$("result-measures").replaceChildren();$("rank-wrap").replaceChildren();$("nearest-result").hidden=true;}
   }
   function showNearest(index,result){
-    const ordered=ROWS.map((row,j)=>({row,j,rank:result.rankMatrix[index][j]})).filter(x=>x.j!==index).sort((a,b)=>a.rank-b.rank||a.j-b.j);
+    const ordered=ROWS.map((row,j)=>({row,j,rank:result.rankMatrix[index][j]})).sort((a,b)=>a.rank-b.rank||a.j-b.j);
     $("nearest-title").textContent="Prodotti più vicini a "+ROWS[index].name;
     $("nearest-wrap").replaceChildren(table(["Rango","Prodotto","Colore","Materiale","Prezzo"],ordered.map(x=>[x.rank,x.row.name,x.row.color,x.row.material,x.row.price]),"rank-table nearest-table"));
     $("nearest-result").hidden=false;$("nearest-result").scrollIntoView({behavior:"smooth",block:"start"});
