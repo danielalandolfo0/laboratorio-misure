@@ -7,7 +7,7 @@
     braycurtis:"Bray–Curtis", hellinger:"Hellinger", jensen_shannon:"Jensen–Shannon",
     aitchison:"Aitchison", cosine:"Coseno", correlation:"Correlazione",
     pointwise:"Punto per punto", dtw:"DTW", lcss:"LCSS", hamming:"Hamming",
-    jaccard:"Jaccard", custom_category:"Similarità personalizzata", matching:"Matching", ordinal_steps:"Livelli ordinati",
+    jaccard:"Jaccard", custom_category:"Similarità personalizzata", custom_block:"Dissimilarità del blocco", matching:"Matching", ordinal_steps:"Livelli ordinati",
     exact:"Confronto esatto", hamming_string:"Hamming", levenshtein:"Levenshtein",
     damerau_levenshtein:"Damerau–Levenshtein", gower:"Gower"
   });
@@ -275,7 +275,7 @@
     const prepared = blocks.map(block => {
       const options = block.candidateMeasures.map(measure => ({
         measure,
-        matrix:measure === "custom_category" ? categoryMatrix(block.vectors,block.categorySimilarities) : normalizedMatrix(block.vectors,measure)
+        matrix:measure === "custom_category" ? categoryMatrix(block.vectors,block.categorySimilarities) : measure === "custom_block" ? block.precomputedMatrix : normalizedMatrix(block.vectors,measure)
       })).filter(option => option.matrix);
       if (!options.length) throw new Error('Nessuna misura calcolabile per il blocco “' + block.label + '”.');
       return {...block,options};
