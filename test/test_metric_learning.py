@@ -202,7 +202,7 @@ class TestApprendimento(unittest.TestCase):
                 self.assertClose(sum(b["weight"] for b in r["blocks"]),1)
                 for riga in r["rankMatrix"]:
                     self.assertEqual(sorted(riga),list(range(1,len(ids)+1)))
-        self.assertEqual(matrice_ranghi([[0,0],[0,0]],[10,2]),[[2,1],[2,1]])
+        self.assertEqual(matrice_ranghi([[0,0],[0,0]],[10,2]),[[1,2],[2,1]])
         self.assertTrue(json.loads(apprendi_json(json.dumps(casi[0])))["ok"])
         self.assertFalse(json.loads(apprendi_json(json.dumps({**casi[0],"answers":[]})))["ok"])
 
@@ -688,6 +688,36 @@ class TestApprendimento(unittest.TestCase):
         with self.assertRaises(ValueError):
             csv._distanza_vettori_binari([0,None],[0,1],"dice")
         self.assertIsNone(calc.calcola_binaria("dice",[0],[0])["valore"])
+
+    def test_ranghi_ordine_totale(self):
+        D = [[0.,0.,0.75e-12,1.5e-12],
+             [0.,0.,0.75e-12,0.75e-12],
+             [0.75e-12,0.75e-12,0.,0.],
+             [1.5e-12,0.75e-12,0.,0.]]
+        ids = [40,30,20,10]
+        atteso = [[1,2,3,4],[2,1,4,3],[4,3,1,2],[4,3,2,1]]
+        self.assertEqual(matrice_ranghi(D,ids),atteso)
+        for i,riga in enumerate(atteso):
+            self.assertEqual(riga[i],1)
+            self.assertEqual(sorted(riga),[1,2,3,4])
+        # Permutare le righe e le colonne non altera il rango associato agli ID.
+        perm = [3,0,2,1]
+        self.assertEqual(matrice_ranghi([[D[i][j] for j in perm] for i in perm],
+                                        [ids[i] for i in perm]),
+                         [[atteso[i][j] for j in perm] for i in perm])
+        # Verifica indipendente del fallback, senza costruire una loss.
+        script = """
+const fs=require('fs'), vm=require('vm');
+const src=fs.readFileSync('js/metric-learning-python-fallback.js','utf8');
+const sandbox={window:{}};
+vm.runInNewContext(src.replace('  window.LearningTrainer = Object.freeze(',
+  '  window.rankRows = rankRows;\\n  window.LearningTrainer = Object.freeze('),sandbox);
+const [D,ids]=JSON.parse(fs.readFileSync(0,'utf8'));
+process.stdout.write(JSON.stringify(sandbox.window.rankRows(ids,(i,j)=>D[i][j])));
+"""
+        esito=subprocess.run(["node","-e",script],input=json.dumps([D,ids]),
+                             text=True,capture_output=True,check=True)
+        self.assertEqual(json.loads(esito.stdout),atteso)
 
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),

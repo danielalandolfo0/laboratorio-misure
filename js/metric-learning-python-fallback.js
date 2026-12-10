@@ -418,16 +418,7 @@
       const selected = combined(a,b);
       if (selected <= combined(a,c) + 1e-12 && selected <= combined(b,c) + 1e-12) respected++;
     }
-    const rankMatrix = rowIds.map((_,i) => {
-      const ordered = rowIds.map((id,j) => ({id,j,distance:combined(i,j)})).sort((first,second) => {
-        const difference = first.distance - second.distance;
-        if (Math.abs(difference) > 1e-12) return difference;
-        return String(first.id).localeCompare(String(second.id),undefined,{numeric:true});
-      });
-      const ranks = Array(rowIds.length);
-      ordered.forEach((item,position) => { ranks[item.j] = position + 1; });
-      return ranks;
-    });
+    const rankMatrix = rankRows(rowIds, combined);
     return {
       blocks:prepared.map((block,r) => ({
         id:block.id,
@@ -447,6 +438,20 @@
       rowIds:[...rowIds],
       rankMatrix
     };
+  }
+
+  // Ordine totale: riferimento, distanza, identificatore numerico.
+  function rankRows(rowIds, distance) {
+    return rowIds.map((_,i) => {
+      const ordered = rowIds.map((id,j) => ({id,j,distance:distance(i,j)})).sort((a,b) => {
+        if (a.j === i) return b.j === i ? 0 : -1;
+        if (b.j === i) return 1;
+        return (a.distance - b.distance) || (a.id - b.id);
+      });
+      const ranks = Array(rowIds.length);
+      ordered.forEach((item,position) => { ranks[item.j] = position + 1; });
+      return ranks;
+    });
   }
 
   window.LearningTrainer = Object.freeze({train,labels:LABELS,consistentConstraints,filterDemoMeasures});
