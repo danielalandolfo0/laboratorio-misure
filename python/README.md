@@ -1,0 +1,194 @@
+# Guida alla revisione matematica del laboratorio
+
+Questa guida descrive l'implementazione, non sostituisce le definizioni e i
+requisiti del documento teorico. I nomi delle funzioni sono riferimenti
+ricercabili nel codice; non sono riferimenti a numeri di riga destinati a
+cambiare. Le formule equivalenti in aritmetica esatta non sono necessariamente
+equivalenti in aritmetica floating point.
+
+## Architettura e punti di ingresso
+
+Il calcolo avviene nel browser con Python (Pyodide 0.29.0); non richiede un
+server Python. JavaScript conserva la gestione dell'interfaccia, il
+questionario, la navigazione e le chiamate ai motori. Per il calcolatore e
+l'apprendimento esiste un fallback JS quando il motore Python non è disponibile;
+il fallback non è un secondo motore da modificare indipendentemente.
+
+| File | Responsabilità | Punti di ingresso |
+|---|---|---|
+| [matematica_base.py](matematica_base.py) | Primitive condivise, senza interfaccia | funzioni pure, elencate sotto |
+| [misure.py](misure.py) | Calcolatore elementare, validazione e dettagli del calcolo | `calcola_binaria`, `calcola_minkowski`, `calcola_altre_numeriche`, `calcola_correlazione`, `calcola_stringa` |
+| [metric_learning.py](metric_learning.py) | Apprendimento su Linnerud, PAPILA e categorie/prodotti | `apprendi`, `apprendi_json` |
+| [preprocessing.py](preprocessing.py) | CSV: importazione, tipi, preprocessing, piano, calcolo e rapporto | `analizza_csv_json`, `crea_piano_json`, `calcola_matrice_json`, `crea_rapporto_json` |
+| [prepara_papila.py](prepara_papila.py) | Preparazione dei dati PAPILA | script di preparazione, non motore di apprendimento |
+
+I ponti [preprocessing-python.js](../js/preprocessing-python.js) e
+[learning-python.js](../js/learning-python.js) caricano il modulo comune prima
+dei moduli chiamanti. Le funzioni JSON sono adattatori, non definizioni
+matematiche. I fallback servono alla compatibilità: la loro parità deve
+essere controllata separatamente.
+
+## Mappa delle primitive
+
+| Argomento | Funzioni in matematica_base.py |
+|---|---|
+| Statistica | `quantile_lineare`, `media_dev_std`, `ranghi_medi` |
+| Minkowski | `norma_pesata_logaritmica` |
+| Canberra e Bray–Curtis | `contributi_canberra`, `rapporto_bray_curtis` |
+| Stringhe | `discordanza_simboli`, `levenshtein`, `damerau_levenshtein` |
+| Kendall | `kendall_conteggi`, `kendall_da_conteggi` |
+| Coseno e Pearson | `coseno_stabile`, `centra_stabile`, `coefficiente_pearson`, `centra_diretto`, `coseno_diretto`, `pearson_diretto`, `coseno_sequenziale`, `pearson_sequenziale` |
+| Hellinger e Jensen–Shannon | `scarti_radici_quadrati`, `hellinger_csv`, `hellinger_demo`, `termine_kl`, `jensen_shannon_intercalata`, `jensen_shannon_separata` |
+| Composizioni | `clr` |
+| Sequenze | `lunghezza_lcss`, `dtw_costo_totale`, `dtw_costo_medio` |
+| Algebra lineare | `dispersione_centrata`, `gauss_jordan`, `residuo_prodotti`, `fattore_cholesky`, `risolvi_triangolare_inferiore` |
+| Misure binarie | `conteggi_coppie_binarie`, `dissimilarita_binaria_da_conteggi` |
+
+La validazione dei domini e le politiche sui mancanti restano nei chiamanti.
+Alcune operazioni volutamente non sono unificate: ad esempio le somme
+sequenziali del trainer, il calcolo di Chi-quadrato, le varianti di
+normalizzazione e le eliminazioni per i test di rango. Non tutte le
+dissimilarità sono metriche; la simmetria e la diagonale nulla non
+implicano la disuguaglianza triangolare.
+
+## Convenzioni da confrontare durante la revisione
+
+- **Minkowski pesata:** \((\sum_j w_j|x_j-y_j|^q)^{1/q}\).
+  I pesi non sono normalizzati nella norma pesata; l'aggregazione e
+  la modalità pairwise del CSV hanno un contratto diverso.
+- **Riscalamento:** `media_dev_std` usa il divisore n; quantili
+  interpolati alla posizione (n-1)p e ranghi medi per i pari merito.
+  Il trainer conserva la somma sequenziale della versione JS.
+- **Binari:** Hamming, Rogers–Tanimoto, Jaccard e Dice sono condivise
+  da calcolatore e CSV. Quest'ultimo considera solo coordinate
+  osservate congiuntamente; nessuna coordinata comune significa
+  valore indefinito. Due vettori nulli: Jaccard = 0, Dice e Ochiai
+  (quando applicabile) indefiniti. Il trainer mantiene Jaccard
+  nella forma 1 - intersezione/unione per parità numerica.
+- **Correlazioni:** il calcolatore restituisce il coefficiente,
+  non necessariamente una distanza; Pearson/Spearman nel CSV
+  diventano 1-r, Kendall tau-b diventa (1-r)/2. Le varianti stabili,
+  dirette e sequenziali conservano aritmetica e soglie preesistenti
+  (nel trainer, denominatore maggiore di 1e-12).
+- **Distribuzioni:** Hellinger e radice di Jensen–Shannon su
+  probabilità ottenute da masse non negative di totale positivo.
+  Nel CSV la radice della divergenza JS naturale divisa per ln(2)
+  è normalizzata in [0,1]; nel trainer si usa la radice della
+  divergenza naturale e poi la normalizzazione della matrice.
+  La convenzione 0 log(0/m)=0 non implica pseudoconteggi.
+  Aitchison richiede componenti strettamente positive.
+- **DTW:** il trainer calcola min_P C(P)/(n+m), con costo locale
+  assoluto; il CSV calcola min_P C(P)/|P|, con costo locale e
+  eventuali vincoli configurabili. Sono due problemi distinti.
+  Nel secondo caso la programmazione dinamica conserva il minimo
+  costo per ogni lunghezza di cammino. LCSS condivide la ricorrenza
+  e la normalizzazione 1-L/min(n,m), ma le tolleranze differiscono.
+- **Covarianza:** il CSV usa la dispersione centrata divisa per n-1,
+  il trainer per n. I test numerici di rango non sono prove esatte
+  di invertibilità. Il calcolatore riceve S dall'utente; CSV e
+  calcolatore possono risolvere Lz=x-y con S=LL^T. Il trainer usa
+  una forma quadratica con inversa. Ridge e pseudoinversa nel CSV
+  sono varianti esplicite, non correzioni automatiche.
+
+## Apprendimento: ordine di lettura
+
+In [metric_learning.py](metric_learning.py):
+
+1. `riscala_vettori`, `filtra_misure_demo`, `_prepara_blocchi`:
+   preparazione dei blocchi, ammissibilità e matrici candidate.
+   `matrice_normalizzata` divide per il massimo positivo osservato
+   (matrice nulla lasciata nulla; convenzione numerica specifica
+   per Aitchison).
+2. `vincoli_coerenti`: trasforma le risposte in confronti fra
+   coppie e rimuove i vincoli contraddittori secondo il criterio
+   implementato.
+3. `funzione_obiettivo`, `sottogradiente`, `proiezione_simplesso`,
+   `ottimizza_pesi`: per una scelta fissata di misura in ogni
+   blocco, sia \(\Delta_k\) il vettore delle differenze di
+   dissimilarità fra coppia preferita e altra coppia. Si minimizza
+   sul simplesso dei pesi
+
+   \[
+   F(w)=\frac1m\sum_{k=1}^m\max(0,\gamma+w^T\Delta_k)
+        +\lambda\sum_{r=1}^b(w_r-1/b)^2,
+   \qquad w\ge0,\quad\sum_r w_r=1.
+   \]
+
+   Default: gamma=0.05, lambda=0.01; 1800 iterazioni di
+   sottogradiente proiettato, passo 0.18/sqrt(t+1), miglior
+   iterato osservato. Per misure fissate il problema è convesso
+   (strettamente convesso se lambda>0), ma l'algoritmo finito
+   non certifica l'ottimo esatto.
+4. `cerca_configurazione`: ricerca esaustiva fino a 256
+   configurazioni, oltre tale soglia ricerca coordinata con
+   al massimo sei partenze e otto passate. Non garantisce
+   l'ottimo globale discreto; anche nella ricerca esaustiva
+   l'ottimizzazione interna è numerica e finita.
+5. `matrice_aggregata`: somma pesata delle matrici locali;
+   `matrice_ranghi`: ordinamento per dissimilarità, con criterio
+   di parità basato sugli identificatori. `apprendi` coordina
+   i passaggi e restituisce la matrice dei ranghi.
+
+## CSV: ordine di lettura
+
+In [preprocessing.py](preprocessing.py), partire da
+`calcola_matrice` e `calcola_matrice_json` per ricostruire il flusso;
+`calcola_matrice_numerica`, `_distanza_numerica`,
+`_distanza_specializzata`, `_distanza_vettori_binari`,
+`calcola_matrice_gower` sono i principali punti di calcolo locale.
+`_normalizza_per_aggregazione_con_diagnostica` gestisce la
+normalizzazione per l'aggregazione; `_valida_matrice_finale`
+controlla gli invarianti. I mancanti e i contributi non definiti
+non sono sostituiti automaticamente con zero. In particolare,
+una coppia senza alcun contributo valido blocca la matrice finale.
+
+## Limiti aperti (non corretti dal refactoring)
+
+- Kendall nel CSV conserva il confronto per prodotto degli scarti:
+  per scarti di ordine 1e-200 il prodotto può andare in underflow
+  e una coppia concordante può essere contata come discordante.
+  Il confronto diretto dei segni è già disponibile nel modulo comune.
+- La matrice dei ranghi del trainer non forza il rango 1 sulla
+  diagonale quando esistono istanze distinte a dissimilarità nulla.
+  La tolleranza di confronto dei ranghi può inoltre dare luogo a
+  parità numeriche non transitive.
+- Le soglie assolute/relative di rango, inversione, Cholesky e
+  correlazione sono differenti fra motori; la migrazione non
+  stabilisce che siano tutte adeguate a qualsiasi scala.
+- Le varianti dirette di Pearson/coseno possono perdere stabilità
+  su vettori estremi o quasi costanti; il refactoring conserva
+  il comportamento esistente.
+- La soluzione numerica della loss e la ricerca discreta non
+  costituiscono una certificazione dell'ottimo globale.
+
+La correzione di questi punti richiede interventi separati,
+con test analitici e verifica del cambiamento di comportamento.
+Non vanno confusi con una semplice eliminazione di duplicazioni.
+
+## Verifiche riproducibili
+
+Dalla radice del repository, con Python 3.11 e Node.js 22:
+
+```sh
+npm test
+```
+
+La suite include test Python, JS, casi limite e integrazione.
+[test_metric_learning.py](../test/test_metric_learning.py) comprende
+test della loss, della proiezione, confronti con il trainer JS
+e test delle primitive condivise. I file
+[test_misure_binarie.py](../test/test_misure_binarie.py),
+[test_misure_numeriche.py](../test/test_misure_numeriche.py),
+[test_altre_misure.py](../test/test_altre_misure.py),
+[test_correlazioni.py](../test/test_correlazioni.py) e
+[test_stringhe.py](../test/test_stringhe.py) coprono il calcolatore.
+Per il CSV: [test_preprocessing.py](../test/test_preprocessing.py),
+[test_integrazione.py](../test/test_integrazione.py) e
+[test_casi_limite.py](../test/test_casi_limite.py).
+
+I workflow [tests.yml](../.github/workflows/tests.yml) e
+[browser-e2e.yml](../.github/workflows/browser-e2e.yml) verificano
+rispettivamente la suite e il comportamento in Chromium reale,
+compresa l'esecuzione di Python nel browser. Il successo del
+collaudo è evidenza di regressione, non prova formale della
+correttezza matematica su tutti gli input.
