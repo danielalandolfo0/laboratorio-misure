@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
 from metric_learning import (funzione_obiettivo, proiezione_simplesso,
                              sottogradiente, ottimizza_pesi, matrice_normalizzata,
-                             matrice_categoriale, vincoli_coerenti)
+                             matrice_categoriale, vincoli_coerenti, apprendi,
+                             apprendi_json, matrice_ranghi)
 
 # Espone le funzioni private soltanto nella VM di test, senza modificare
 # il codice di produzione o ricopiare le formule in JavaScript.
@@ -23,7 +24,7 @@ const anchor = 'window.LearningTrainer = Object.freeze({train,labels:LABELS,cons
 if (!source.includes(anchor)) throw new Error('Export JS non trovato');
 const context = {window:{}};
 vm.runInNewContext(source.replace(anchor,
-  'window.LearningTrainer = {projectSimplex,objective,optimizeWeights,normalizedMatrix,categoryMatrix,consistentConstraints};'), context);
+  'window.LearningTrainer = {projectSimplex,objective,optimizeWeights,normalizedMatrix,categoryMatrix,consistentConstraints,train};'), context);
 const T=context.window.LearningTrainer;
 const casi=JSON.parse(fs.readFileSync(0,'utf8'));
 process.stdout.write(JSON.stringify(casi.map(([nome,args])=>T[nome](...args))));
@@ -150,10 +151,55 @@ class TestApprendimento(unittest.TestCase):
                             self.assertTrue(0<=v<=1)
         self.assertEqual(vincoli_coerenti(risposte)["removed"],2)
         self.assertEqual(matrice_normalizzata([[0],[0]],"braycurtis"),[[0,0],[0,0]])
+        self.assertEqual(matrice_normalizzata([[1,2],[2,4],[3,6]],"aitchison"),[[0]*3 for _ in range(3)])
+        self.assertEqual(matrice_normalizzata([[1,2],[2,3]],"aitchison"),[[0,1],[1,0]])
         with self.assertRaisesRegex(ValueError,"Completa tutti"):
             matrice_categoriale([["A"],["B"]],[])
         with self.assertRaisesRegex(ValueError,"duplicato"):
             matrice_categoriale([["A"],["B"]],[{"a":"A","b":"B","s":.2},{"a":"B","b":"A","s":.3}])
+
+    def test_trainer_completo(self):
+        ids=[10,2,4,1,7]
+        risposte=[{"chosen":[10,2],"excluded":4},{"chosen":[1,7],"excluded":2},
+                  {"chosen":[10,4],"excluded":2},{"chosen":[4,7],"excluded":1}]
+        numerico={"id":"n","label":"Numerico","vectors":[[1,2],[1,3],[5,1],[8,2],[9,4]],
+                  "candidateMeasures":["manhattan","euclidean","canberra","cosine"]}
+        categorie={"id":"c","label":"Categorie","vectors":[["A"],["A"],["B"],["C"],["C"]],
+                   "candidateMeasures":["matching","custom_category"],
+                   "categorySimilarities":[{"a":"A","b":"B","s":.3},
+                    {"a":"A","b":"C","s":.1},{"a":"B","b":"C","s":.7}]}
+        D=[[abs(i-j)/4 for j in range(5)] for i in range(5)]
+        custom={"id":"m","label":"Misto","vectors":[[0]]*5,
+                "candidateMeasures":["custom_block"],"precomputedMatrix":D}
+        # 3^6 = 729: esercita il ramo coordinato con più partenze.
+        grandi=[{**numerico,"id":str(i),"candidateMeasures":["manhattan","euclidean","chebyshev"]}
+                for i in range(6)]
+        casi=[{"rowIds":ids,"blocks":b,"answers":risposte} for b in
+              ([numerico],[categorie],[numerico,categorie,custom],grandi)]
+        casi.append({"rowIds":ids,"blocks":[numerico],"answers":risposte,"gamma":0,"lambda":0})
+        esito=subprocess.run(["node","-e",SCRIPT],cwd=ROOT,
+                             input=json.dumps([("train",[c]) for c in casi]),
+                             text=True,capture_output=True,check=True)
+        for caso,atteso in zip(casi,json.loads(esito.stdout)):
+            with self.subTest(blocchi=len(caso["blocks"])):
+                r=apprendi(caso)
+                self.assertEqual(r.keys(),atteso.keys())
+                for k,v in atteso.items():
+                    if k=="objective":
+                        self.assertClose(r[k],v)
+                    elif k=="blocks":
+                        for a,b in zip(r[k],v):
+                            self.assertClose(a["weight"],b["weight"])
+                            self.assertEqual({k:v for k,v in a.items() if k!="weight"},
+                                             {k:v for k,v in b.items() if k!="weight"})
+                    else:
+                        self.assertEqual(r[k],v)
+                self.assertClose(sum(b["weight"] for b in r["blocks"]),1)
+                for riga in r["rankMatrix"]:
+                    self.assertEqual(sorted(riga),list(range(1,len(ids)+1)))
+        self.assertEqual(matrice_ranghi([[0,0],[0,0]],[10,2]),[[2,1],[2,1]])
+        self.assertTrue(json.loads(apprendi_json(json.dumps(casi[0])))["ok"])
+        self.assertFalse(json.loads(apprendi_json(json.dumps({**casi[0],"answers":[]})))["ok"])
 
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),

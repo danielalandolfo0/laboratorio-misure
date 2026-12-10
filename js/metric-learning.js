@@ -178,6 +178,8 @@
       matrix[i][j] = matrix[j][i] = value;
       maximum = Math.max(maximum,value);
     }
+    // Evita di amplificare residui di arrotondamento di Aitchison.
+    if (measure === "aitchison" && maximum <= 1e-12) return Array.from({length:n}, () => Array(n).fill(0));
     if (maximum > 0) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) matrix[i][j] /= maximum;
     return matrix;
   }

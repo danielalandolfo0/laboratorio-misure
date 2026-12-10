@@ -305,6 +305,10 @@ def matrice_normalizzata(vettori, misura):
                     return None
                 D[i][j] = D[j][i] = valore
                 massimo = max(massimo,valore)
+        # Aitchison su composizioni proporzionali può produrre residui
+        # di arrotondamento: non amplificarli a 1 con la normalizzazione.
+        if misura == "aitchison" and massimo <= 1e-12:
+            return [[0.0]*n for _ in range(n)]
         return [[v/massimo for v in r] for r in D] if massimo > 0 else D
     except (OverflowError, ZeroDivisionError):
         return None
@@ -349,3 +353,204 @@ def vincoli_coerenti(risposte):
     direzioni = {(v["left"],v["right"]) for v in vincoli}
     conservati = [v for v in vincoli if (v["right"],v["left"]) not in direzioni]
     return {"retained":conservati,"removed":len(vincoli)-len(conservati)}
+
+
+# Ricerca delle configurazioni e aggregazione finale.
+# Queste etichette riproducono il contratto del trainer JS.
+ETICHETTE = {
+    "manhattan": "Manhattan", "euclidean": "Euclidea", "chebyshev": "Chebyshev",
+    "minkowski": "Minkowski (p = 3)", "mahalanobis": "Mahalanobis",
+    "canberra": "Canberra", "braycurtis": "Bray–Curtis",
+    "hellinger": "Hellinger", "jensen_shannon": "Jensen–Shannon",
+    "aitchison": "Aitchison", "cosine": "Coseno", "correlation": "Correlazione",
+    "pointwise": "Punto per punto", "dtw": "DTW", "lcss": "LCSS",
+    "hamming": "Hamming", "jaccard": "Jaccard",
+    "custom_category": "Similarità personalizzata", "custom_block": "Dissimilarità del blocco",
+    "matching": "Matching", "ordinal_steps": "Livelli ordinati",
+    "exact": "Confronto esatto", "hamming_string": "Hamming",
+    "levenshtein": "Levenshtein", "damerau_levenshtein": "Damerau–Levenshtein",
+    "gower": "Gower",
+}
+TOLLERANZA = 1e-12
+SOGLIA_CONFIGURAZIONI = 256
+
+
+def _prepara_blocchi(blocchi, n):
+    gruppi = []
+    for blocco in blocchi:
+        opzioni = []
+        for misura in blocco["candidateMeasures"]:
+            if misura == "custom_category":
+                matrice = matrice_categoriale(blocco["vectors"], blocco.get("categorySimilarities"))
+            elif misura == "custom_block":
+                matrice = blocco.get("precomputedMatrix")
+            else:
+                matrice = matrice_normalizzata(blocco["vectors"], misura)
+            if matrice is None:
+                continue
+            if len(matrice) != n or any(len(r) != n for r in matrice):
+                raise ValueError("Dimensione della matrice del blocco non valida.")
+            if any(not _finito(v) or not 0 <= v <= 1 for r in matrice for v in r):
+                raise ValueError("La matrice del blocco deve avere valori finiti in [0,1].")
+            opzioni.append({"measure": misura, "matrix": matrice})
+        if not opzioni:
+            raise ValueError('Nessuna misura calcolabile per il blocco “' + blocco["label"] + '”.')
+        gruppi.append(opzioni)
+    return gruppi
+
+
+def _indici_coppia(chiave, indici):
+    a, b = map(int, chiave.split(":"))
+    return indici[a], indici[b]
+
+
+def cerca_configurazione(gruppi, vincoli, indici, gamma=GAMMA, lambda_=LAMBDA):
+    """Una misura per blocco, con ottimizzazione dei pesi per ogni scelta.
+
+    Ricerca esaustiva fino a 256 configurazioni; oltre quella soglia,
+    ricerca coordinata con al massimo sei partenze e otto passate,
+    esattamente come nel trainer JS. Il criterio di miglioramento
+    usa tolleranza 1e-12. Una cache evita valutazioni identiche.
+    """
+    from itertools import product
+    dimensione = len(gruppi)
+    dimensioni = [len(g) for g in gruppi]
+    totale = math.prod(dimensioni)
+    coppie = [(*_indici_coppia(v["left"], indici),
+               *_indici_coppia(v["right"], indici)) for v in vincoli]
+    # Precalcola delta per ciascuna misura e vincolo, indipendente dai pesi.
+    colonne = [[[
+        opt["matrix"][a][b] - opt["matrix"][c][d]
+        for a,b,c,d in coppie] for opt in gruppo] for gruppo in gruppi]
+    cache = {}
+
+    def valuta(scelta):
+        scelta = tuple(scelta)
+        if scelta not in cache:
+            deltas = [[colonne[r][j][k] for r,j in enumerate(scelta)]
+                      for k in range(len(coppie))]
+            fitted = ottimizza_pesi(deltas, dimensione, gamma, lambda_)
+            cache[scelta] = {"choice": scelta, **fitted}
+        return cache[scelta]
+
+    migliore = None
+    if totale <= SOGLIA_CONFIGURAZIONI:
+        for scelta in product(*(range(d) for d in dimensioni)):
+            risultato = valuta(scelta)
+            if migliore is None or risultato["objective"] < migliore["objective"] - TOLLERANZA:
+                migliore = risultato
+    else:
+        for seed in range(min(6, max(dimensioni))):
+            corrente = valuta([seed % d for d in dimensioni])
+            for _ in range(8):
+                migliorato = False
+                for r, d in enumerate(dimensioni):
+                    locale = corrente
+                    for j in range(d):
+                        if j == corrente["choice"][r]:
+                            continue
+                        scelta = list(corrente["choice"])
+                        scelta[r] = j
+                        risultato = valuta(scelta)
+                        if risultato["objective"] < locale["objective"] - TOLLERANZA:
+                            locale = risultato
+                    if locale is not corrente:
+                        corrente = locale
+                        migliorato = True
+                if not migliorato:
+                    break
+            if migliore is None or corrente["objective"] < migliore["objective"] - TOLLERANZA:
+                migliore = corrente
+    return migliore, totale
+
+
+def matrice_aggregata(matrici, pesi):
+    """D(i,j) = sum_r w_r D_r(i,j), con matrici già normalizzate."""
+    n = len(matrici[0])
+    return [[_somma(w * M[i][j] for w,M in zip(pesi,matrici))
+             for j in range(n)] for i in range(n)]
+
+
+def matrice_ranghi(matrice, identificatori):
+    """Ranghi ordinali da 1 a n; parità risolta per identificatore numerico.
+
+    Si conserva il criterio JS originale, anche quando due istanze
+    distinte hanno dissimilarità nulla. Non si forza la diagonale a 1.
+    """
+    from functools import cmp_to_key
+    n = len(identificatori)
+    risultato = []
+    for riga in matrice:
+        def confronta(j,k):
+            diff = riga[j] - riga[k]
+            if abs(diff) > TOLLERANZA:
+                return -1 if diff < 0 else 1
+            return (identificatori[j] > identificatori[k]) - (identificatori[j] < identificatori[k])
+        ordine = sorted(range(n), key=cmp_to_key(confronta))
+        ranghi = [0]*n
+        for rango,j in enumerate(ordine,start=1):
+            ranghi[j] = rango
+        risultato.append(ranghi)
+    return risultato
+
+
+def apprendi(configurazione: dict) -> dict:
+    """Apprende una dissimilarità dai confronti tra tre istanze.
+
+    Input e output replicano il contratto del trainer dei tre dataset.
+    Non contiene logica di visualizzazione.
+    """
+    ids = configurazione["rowIds"]
+    blocchi = configurazione["blocks"]
+    risposte = configurazione["answers"]
+    gamma = configurazione.get("gamma", GAMMA)
+    lambda_ = configurazione.get("lambda", LAMBDA)
+    if not risposte:
+        raise ValueError("Non ci sono scelte da utilizzare.")
+    if not ids or any(type(i) is not int or i < 0 for i in ids) or len(set(ids)) != len(ids):
+        raise ValueError("Gli identificatori devono essere interi non negativi e univoci.")
+    _valida_problema([],len(blocchi),gamma,lambda_)
+    indici = {v:i for i,v in enumerate(ids)}
+    for r in risposte:
+        a,b = r["chosen"]
+        c = r["excluded"]
+        if len({a,b,c}) != 3 or any(v not in indici for v in (a,b,c)):
+            raise ValueError("Ogni confronto deve coinvolgere tre istanze distinte del dataset.")
+    vincoli = vincoli_coerenti(risposte)
+    if not vincoli["retained"]:
+        raise ValueError("Le scelte producono soltanto disuguaglianze contraddittorie.")
+    gruppi = _prepara_blocchi(blocchi,len(ids))
+    migliore, totale = cerca_configurazione(gruppi,vincoli["retained"],indici,gamma,lambda_)
+    scelta = [gruppi[r][j] for r,j in enumerate(migliore["choice"])]
+    pesi = migliore["weights"]
+    D = matrice_aggregata([o["matrix"] for o in scelta],pesi)
+    rispettate = 0
+    for risposta in risposte:
+        a,b = (indici[v] for v in risposta["chosen"])
+        c = indici[risposta["excluded"]]
+        if D[a][b] <= D[a][c] + TOLLERANZA and D[a][b] <= D[b][c] + TOLLERANZA:
+            rispettate += 1
+    return {
+        "blocks": [{"id": blocco["id"], "label": blocco["label"],
+                    "measure": opt["measure"],
+                    "measureLabel": ETICHETTE.get(opt["measure"],opt["measure"]),
+                    "weight": peso}
+                   for blocco,opt,peso in zip(blocchi,scelta,pesi)],
+        "respected": rispettate, "total": len(risposte),
+        "rate": rispettate / len(risposte), "objective": migliore["objective"],
+        "configurations": totale,
+        "searchStrategy": "exhaustive" if totale <= SOGLIA_CONFIGURAZIONI else "coordinate_multistart",
+        "constraintsUsed": len(vincoli["retained"]),
+        "contradictoryConstraintsRemoved": vincoli["removed"],
+        "rowIds": list(ids), "rankMatrix": matrice_ranghi(D,ids),
+    }
+
+
+def apprendi_json(configurazione_json: str) -> str:
+    """Interfaccia JSON predisposta per Pyodide."""
+    import json
+    try:
+        risultato = apprendi(json.loads(configurazione_json))
+        return json.dumps({"ok": True, "risultato": risultato}, allow_nan=False)
+    except (ValueError, KeyError, TypeError, IndexError, OverflowError) as errore:
+        return json.dumps({"ok": False, "errore": str(errore)})
