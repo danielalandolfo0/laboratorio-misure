@@ -207,3 +207,21 @@ def calcola_minkowski(tipo: str, x: Sequence, y: Sequence,
         raise ValueError("Misura numerica non riconosciuta.")
     return {"definita": True, "valore": valore, "distanza": valore,
             "scarti": scarti, "contributi": contributi}
+
+
+def calcola_minkowski_json(tipo: str, x_json: str, y_json: str,
+                          parametri_json: str) -> str:
+    """Trasmette la distanza e i contributi, senza produrre JSON non valido."""
+    import json
+    try:
+        risultato = calcola_minkowski(tipo, json.loads(x_json), json.loads(y_json),
+                                      json.loads(parametri_json))
+        for chiave in ("valore", "distanza"):
+            if not math.isfinite(risultato[chiave]):
+                risultato[chiave] = None
+        for chiave in ("scarti", "contributi"):
+            risultato[chiave] = [v if math.isfinite(v) else None
+                                 for v in risultato[chiave]]
+        return json.dumps({"ok": True, "risultato": risultato}, allow_nan=False)
+    except (ValueError, TypeError, OverflowError) as errore:
+        return json.dumps({"ok": False, "errore": str(errore)})

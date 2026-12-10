@@ -108,28 +108,31 @@
     return risposta;
   }
 
-  // Caricamento pigro: il calcolatore numerico e il CSV non devono
-  // attendere il modulo aggiuntivo. Si riutilizza lo stesso interprete.
+  // Il modulo delle misure viene caricato alla prima richiesta,
+  // riutilizzando l'interprete Python del CSV.
   async function caricaMisure() {
     await ready;
-    const risposta = await fetch("python/misure.py?v=20261210-binarie1", {cache: "no-cache"});
+    const risposta = await fetch("python/misure.py?v=20261210-minkowski1", {cache: "no-cache"});
     if (!risposta.ok) throw new Error("Non è stato possibile caricare le misure Python.");
     const codice = await risposta.text();
     // Namespace separato per non alterare le funzioni del preprocessing.
     const spazio = runtimePython.runPython("dict()");
     try {
       await runtimePython.runPythonAsync(codice, {globals: spazio});
-      return spazio.get("calcola_binaria_json");
+      return {
+        binaria: spazio.get("calcola_binaria_json"),
+        minkowski: spazio.get("calcola_minkowski_json")
+      };
     } finally {
       spazio.destroy();
     }
   }
 
-  async function calcolaBinaria(tipo, x, y, parametri = {}) {
+  async function calcolaMisura(famiglia, tipo, x, y, parametri = {}) {
     if (!caricamentoMisure) caricamentoMisure = caricaMisure();
     let calcola;
     try {
-      calcola = await caricamentoMisure;
+      calcola = (await caricamentoMisure)[famiglia];
     } catch (causa) {
       caricamentoMisure = null;
       const errore = new Error("Motore Python delle misure non disponibile.", {cause: causa});
@@ -142,5 +145,8 @@
     return risposta.risultato;
   }
 
-  window.Preprocessing = { ready, anteprimaImportazione, preparaTabella, creaCsv, creaPiano, calcolaMatrice, creaRapporto, analizzaDiagnosi, calcolaBinaria };
+  const calcolaBinaria = (...args) => calcolaMisura("binaria", ...args);
+  const calcolaMinkowski = (...args) => calcolaMisura("minkowski", ...args);
+
+  window.Preprocessing = { ready, anteprimaImportazione, preparaTabella, creaCsv, creaPiano, calcolaMatrice, creaRapporto, analizzaDiagnosi, calcolaBinaria, calcolaMinkowski };
 })();

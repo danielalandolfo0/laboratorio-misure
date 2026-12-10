@@ -138,11 +138,15 @@
   }
 
   function disegnaContributi(contributi, tipo) {
+    if (contributi.some(c => !Number.isFinite(c))) {
+      $("bars").textContent = "Alcuni contributi superano l’intervallo numerico rappresentabile. Il grafico non è disponibile.";
+      return;
+    }
     const massimo = Math.max(...contributi, 1e-15);
     const infinito = tipo === "chebyshev";
     $("bars").innerHTML = contributi.map((c, j) => {
       const evidenzia = infinito && Math.abs(c - massimo) < 1e-12;
-      return `<div class="bar-row"><b>${tipo === "mahalanobis" ? "k" : "j"}=${j + 1}</b><div class="bar-track"><div class="bar-fill ${evidenzia ? "maximum" : ""}" style="width:${Math.max(1.5, 100 * c / massimo)}%"></div></div><span class="bar-value">${M.formatta(c)}</span></div>`;
+      return `<div class="bar-row"><b>${tipo === "mahalanobis" ? "k" : "j"}=${j + 1}</b><div class="bar-track"><div class="bar-fill ${evidenzia ? "maximum" : ""}" style="width:${Math.max(1.5, 100 * (c / massimo))}%"></div></div><span class="bar-value">${M.formatta(c)}</span></div>`;
     }).join("");
   }
 
@@ -240,6 +244,14 @@
     const svg = $("plot");
     $("geometry-subtitle").textContent = "Rappresentazione dei vettori nel piano ℝ².";
     const margine = 42, larghezza = 420, altezza = 320;
+    // Riscalamento comune solo per la rappresentazione grafica:
+    // non modifica né i dati inseriti né la distanza calcolata.
+    const scala = Math.max(...x.map(Math.abs), ...y.map(Math.abs));
+    if (scala > 1e150) {
+      x = x.map(v => v / scala);
+      y = y.map(v => v / scala);
+      $("geometry-subtitle").textContent += " Coordinate riscalate per la visualizzazione.";
+    }
     let minX = Math.min(x[0], y[0], 0), maxX = Math.max(x[0], y[0], 0);
     let minY = Math.min(x[1], y[1], 0), maxY = Math.max(x[1], y[1], 0);
     const dx = Math.max(maxX - minX, 1), dy = Math.max(maxY - minY, 1);
@@ -291,19 +303,26 @@
       const parametri = leggiParametri();
       const tipo = misuraCorrente();
       let risultato, motore = "javascript";
-      if (tipoDati === "binary" && window.Preprocessing?.calcolaBinaria) {
+      const minkowski = tipoDati === "numeric" && [
+        "manhattan", "euclidean", "chebyshev", "minkowski",
+        "weighted_minkowski", "standardized_euclidean"
+      ].includes(tipo);
+      const calcolaPython = tipoDati === "binary" ? window.Preprocessing?.calcolaBinaria
+        : minkowski ? window.Preprocessing?.calcolaMinkowski : null;
+      if (calcolaPython) {
         aggiornaTesti(parametri);
         $("result").textContent = "Calcolo…";
         delete $("result").dataset.motore;
         messaggio.style.display = "none";
         try {
-          risultato = await window.Preprocessing.calcolaBinaria(tipo, x, y, parametri);
+          risultato = await calcolaPython(tipo, x, y, parametri);
           motore = "python";
         } catch (errore) {
           // Il fallback è solo per indisponibilità dell'interprete/modulo,
           // non per errori matematici o dati non validi.
           if (!errore.motoreNonDisponibile) throw errore;
-          risultato = M.calcolaBinaria(tipo, x, y, parametri);
+          risultato = tipoDati === "binary" ? M.calcolaBinaria(tipo, x, y, parametri)
+            : M.calcolaNumerica(tipo, x, y, parametri);
         }
       } else {
         risultato = tipoDati === "numeric"
