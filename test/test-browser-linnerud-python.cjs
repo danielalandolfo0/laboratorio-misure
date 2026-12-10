@@ -18,7 +18,12 @@ const cfg={rowIds:[1,2,3],blocks:[{id:"b",label:"Blocco",vectors:[[0],[1],[4]],c
     for(const group of await page.locator("[data-meaning-group]").evaluateAll(els=>els.map(e=>e.dataset.meaningGroup))){
       const select=async(question,value)=>{
         const radio=page.locator('input[data-group="'+group+'"][data-question="'+question+'"][value="'+value+'"]');
-        if(await radio.count())await radio.check();
+        if(await radio.count()){
+          // L'input nativo è coperto dall'etichetta grafica: clicca il
+          // label come fa l'utente, non direttamente il radio nascosto.
+          await radio.locator("..").click();
+          assert.equal(await radio.isChecked(),true);
+        }
       };
       await select("parts","no");
       await select("temporal","no");
