@@ -227,18 +227,62 @@ def centra_diretto(vettore, somma=sum):
     return [v - media for v in vettore]
 
 
-def coseno_sequenziale(x, y, prodotto_scalare, soglia=1e-12):
-    """Calcolo demo: radice del prodotto, soglia sul denominatore.
+def _coseno_sequenziale_riscalato(x, y, prodotto_scalare):
+    """Normalizza le scale prima dei prodotti, con somme sequenziali."""
+    sx, sy = max(map(abs, x)), max(map(abs, y))
+    if sx == 0 or sy == 0:
+        return None
+    a, b = [v / sx for v in x], [v / sy for v in y]
+    den = math.sqrt(prodotto_scalare(a, a) * prodotto_scalare(b, b))
+    return prodotto_scalare(a, b) / den
 
-    Il coefficiente grezzo viene limitato a [-1,1] dal chiamante.
+
+def coseno_sequenziale(x, y, prodotto_scalare):
+    """Calcolo demo: formula storica se sicura, riscalamento altrimenti.
+
+    La soglia 1e-12 seleziona il metodo numerico, non l'ammissibilità.
+    Un vettore nullo resta l'unica causa matematica di indefinitezza.
     """
     den = math.sqrt(prodotto_scalare(x, x) * prodotto_scalare(y, y))
-    return prodotto_scalare(x, y) / den if den > soglia else None
+    if math.isfinite(den) and den > 1e-12:
+        valore = prodotto_scalare(x, y) / den
+        if math.isfinite(valore):
+            return valore
+    return _coseno_sequenziale_riscalato(x, y, prodotto_scalare)
 
 
-def pearson_sequenziale(x, y, somma, prodotto_scalare, soglia=1e-12):
-    return coseno_sequenziale(centra_diretto(x, somma), centra_diretto(y, somma),
-                              prodotto_scalare, soglia)
+def _centra_sequenziale_riscalato(v, somma):
+    origine = v[0]
+    scarti = [x - origine for x in v]
+    if any(not math.isfinite(x) for x in scarti):
+        scala = max(map(abs, v))
+        scarti = [x / scala - origine / scala for x in v]
+    scala = max(map(abs, scarti))
+    if scala == 0:
+        return scarti
+    return centra_diretto([x / scala for x in scarti], somma)
+
+
+def pearson_sequenziale(x, y, somma, prodotto_scalare):
+    """Conserva la formula storica nel regime ordinario.
+
+    Per profili quasi costanti rispetto alla scala, o denominatore
+    piccolo/non finito, centra dopo traslazione e riscalamento.
+    """
+    if all(v == x[0] for v in x) or all(v == y[0] for v in y):
+        return None
+    a, b = centra_diretto(x, somma), centra_diretto(y, somma)
+    den = math.sqrt(prodotto_scalare(a, a) * prodotto_scalare(b, b))
+    if (math.isfinite(den) and den > 1e-12
+            and max(map(abs, a)) > 1e-6 * max(map(abs, x))
+            and max(map(abs, b)) > 1e-6 * max(map(abs, y))):
+        valore = prodotto_scalare(a, b) / den
+        if math.isfinite(valore):
+            return valore
+    return _coseno_sequenziale_riscalato(
+        _centra_sequenziale_riscalato(x, somma),
+        _centra_sequenziale_riscalato(y, somma), prodotto_scalare)
+
 
 def scarti_radici_quadrati(p, q, somma=math.fsum):
     """Somma dei quadrati degli scarti fra le radici delle probabilità."""

@@ -68,8 +68,9 @@ implicano la disuguaglianza triangolare.
 - **Correlazioni:** il calcolatore restituisce il coefficiente,
   non necessariamente una distanza; Pearson/Spearman nel CSV
   diventano 1-r, Kendall tau-b diventa (1-r)/2. Calcolatore e CSV
-  condividono il calcolo stabilizzato; il trainer conserva la variante
-  sequenziale e la soglia sul denominatore maggiore di 1e-12.
+  condividono il calcolo stabilizzato; il trainer conserva le somme
+  sequenziali. Il denominatore maggiore di 1e-12 seleziona il
+  calcolo diretto, non è più una condizione di ammissibilità.
 - **Distribuzioni:** Hellinger e radice di Jensen–Shannon su
   probabilità ottenute da masse non negative di totale positivo.
   Nel CSV la radice della divergenza JS naturale divisa per ln(2)
@@ -162,15 +163,21 @@ una coppia senza alcun contributo valido blocca la matrice finale.
   Non sono cambiate le regole sui mancanti né la normalizzazione
   teorica delle dissimilarità.
 
+- Coseno e Pearson del trainer: la soglia assoluta sul denominatore
+  seleziona un calcolo riscalato anziché escludere profili validi.
+  Per Pearson, profili centrati con ampiezza al più 1e-6 della scala
+  originale usano inoltre traslazione prima della centratura.
+  Si preserva il calcolo sequenziale diretto nel regime ordinario.
+  Sono esclusi solo i vettori nulli (coseno) o costanti (Pearson)
+  per questi coefficienti su dati finiti; il filtro preliminare
+  e la verifica dopo riscalamento restano distinti.
+
 ## Limiti aperti (non corretti dal refactoring)
 
-- Le soglie assolute/relative di rango, inversione, Cholesky e
-  correlazione sono differenti fra motori; la migrazione non
-  stabilisce che siano tutte adeguate a qualsiasi scala.
-- Le varianti sequenziali di Pearson/coseno del trainer possono
-  perdere stabilità su vettori estremi o quasi costanti; resta da
-  riesaminare la soglia di ammissibilità. La stabilità delle altre
-  operazioni di preprocessing non è garantita da questa correzione.
+- Le soglie assolute/relative di rango, inversione e Cholesky
+  sono differenti fra motori; resta da verificarne la dipendenza
+  dalla scala. La stabilità delle altre operazioni di preprocessing
+  non è garantita dalle correzioni delle correlazioni.
 - La soluzione numerica della loss e la ricerca discreta non
   costituiscono una certificazione dell'ottimo globale.
 
