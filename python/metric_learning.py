@@ -9,7 +9,8 @@ from collections.abc import Sequence
 from matematica_base import (quantile_lineare, media_dev_std,
                              coseno_sequenziale, pearson_sequenziale,
                              hellinger_demo, jensen_shannon_separata, clr,
-                             lunghezza_lcss, dtw_costo_totale as distanza_dtw)
+                             lunghezza_lcss, dtw_costo_totale as distanza_dtw,
+                             dispersione_centrata, gauss_jordan)
 
 GAMMA = 0.05
 LAMBDA = 0.01
@@ -183,21 +184,7 @@ def ottimizza_pesi(deltas: Sequence[Sequence[float]], dimensione: int,
 # del trainer JS, non necessariamente quelle del calcolatore elementare.
 def _inversa(matrice):
     """Gauss-Jordan con pivot parziale e soglia assoluta 1e-10."""
-    n = len(matrice)
-    lavoro = [list(riga) + [float(i == j) for j in range(n)]
-              for i, riga in enumerate(matrice)]
-    for colonna in range(n):
-        pivot = max(range(colonna, n), key=lambda i: abs(lavoro[i][colonna]))
-        if abs(lavoro[pivot][colonna]) < 1e-10:
-            return None
-        lavoro[colonna], lavoro[pivot] = lavoro[pivot], lavoro[colonna]
-        divisore = lavoro[colonna][colonna]
-        lavoro[colonna] = [v / divisore for v in lavoro[colonna]]
-        for i in range(n):
-            if i != colonna:
-                fattore = lavoro[i][colonna]
-                lavoro[i] = [v - fattore * u for v, u in zip(lavoro[i], lavoro[colonna])]
-    return [r[n:] for r in lavoro]
+    return gauss_jordan(matrice, 1e-10, inclusiva=False, converti_float=False)
 
 
 def inversa_covarianza(vettori):
@@ -205,9 +192,7 @@ def inversa_covarianza(vettori):
     n, p = len(vettori), len(vettori[0])
     if n <= p:
         return None
-    medie = [_somma(r[j] for r in vettori) / n for j in range(p)]
-    cov = [[_somma((r[i] - medie[i]) * (r[j] - medie[j]) for r in vettori) / n
-            for j in range(p)] for i in range(p)]
+    cov = dispersione_centrata(vettori, n, _somma)
     return _inversa(cov)
 
 
@@ -498,9 +483,7 @@ def rango_dispersione_pieno(vettori):
     n, p = len(vettori), len(vettori[0])
     if n <= p or not p:
         return False
-    medie = [_somma(v[j] for v in vettori)/n for j in range(p)]
-    A = [[_somma((v[i]-medie[i])*(v[j]-medie[j]) for v in vettori)
-          for j in range(p)] for i in range(p)]
+    A = dispersione_centrata(vettori, somma=_somma)
     rango = 0
     for j in range(p):
         pivot = max(range(rango,p),key=lambda i: abs(A[i][j]))

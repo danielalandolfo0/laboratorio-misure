@@ -607,6 +607,29 @@ class TestApprendimento(unittest.TestCase):
         self.assertEqual(csv._distanza_dtw([0.],[2.],{"costoLocale":"quadratico"}),4.)
         self.assertEqual(csv._distanza_dtw([0.,0.],[0.,0.],{"finestra":0}),0.)
 
+    def test_algebra_lineare_condivisa(self):
+        import matematica_base as base
+        import preprocessing as csv
+        import metric_learning as demo
+        righe = [[0.,0.],[2.,0.],[0.,2.],[2.,2.]]
+        self.assertEqual(base.dispersione_centrata(righe),[[4.,0.],[0.,4.]])
+        self.assertEqual(base.dispersione_centrata(righe,4),[[1.,0.],[0.,1.]])
+        self.assertEqual(csv._covarianza(righe),[[4/3,0.],[0.,4/3]])
+        self.assertEqual(demo.inversa_covarianza(righe),[[1.,0.],[0.,1.]])
+        self.assertTrue(demo.rango_dispersione_pieno(righe))
+        self.assertFalse(demo.rango_dispersione_pieno([[0.,0.],[1.,1.],[2.,2.]]))
+        A = [[0.,2.],[1.,3.]]
+        B = base.gauss_jordan(A,1e-12)
+        self.assertEqual(B,[[-1.5,1.],[.5,0.]])
+        self.assertEqual(csv._inversa_gauss_jordan(A),B)
+        self.assertEqual(demo._inversa(A),B)
+        self.assertIsNone(base.gauss_jordan([[1.,2.],[2.,4.]],1e-12))
+        self.assertIsNone(base.gauss_jordan([[1e-10]],1e-10))
+        self.assertEqual(demo._inversa([[1e-10]]),[[1e10]])
+        self.assertIsNone(demo._inversa([[1e-11]]))
+        self.assertEqual(csv._inversa_gauss_jordan([[1e-11]]),[[1/1e-11]])
+        self.assertIsNone(csv._inversa_gauss_jordan([]))
+
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),
                      ([[1]],1,-1,.01), ([[1]],1,.05,-1)):

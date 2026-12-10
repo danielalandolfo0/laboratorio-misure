@@ -19,7 +19,8 @@ from matematica_base import (quantile_lineare as quantile, media_dev_std, ranghi
                              kendall_conteggi, kendall_da_conteggi,
                              coseno_diretto, pearson_diretto as _correlazione_pearson,
                              hellinger_csv, jensen_shannon_intercalata,
-                             lunghezza_lcss, dtw_costo_medio)
+                             lunghezza_lcss, dtw_costo_medio,
+                             dispersione_centrata, gauss_jordan)
 
 
 MANCANTI = {"", "na", "n/a", "null", "?"}
@@ -1642,11 +1643,7 @@ def _covarianza_empirica_invertibile(
     p = len(nomi)
     if len(righe) <= p:
         return False
-    medie = [sum(riga[j] for riga in righe) / len(righe) for j in range(p)]
-    covarianza = [[
-        sum((riga[j] - medie[j]) * (riga[k] - medie[k]) for riga in righe) / (len(righe) - 1)
-        for k in range(p)
-    ] for j in range(p)]
+    covarianza = dispersione_centrata(righe, len(righe) - 1)
     scala = max((abs(valore) for riga in covarianza for valore in riga), default=0.0)
     if scala == 0:
         return False
@@ -1686,27 +1683,7 @@ def _inversa_gauss_jordan(matrice: list[list[float]]) -> list[list[float]] | Non
     if scala == 0:
         return None
     tolleranza = scala * 1e-12
-    aumentata = [
-        [float(valore) for valore in riga]
-        + [1.0 if i == j else 0.0 for j in range(n)]
-        for i, riga in enumerate(matrice)
-    ]
-    for colonna in range(n):
-        pivot = max(range(colonna, n), key=lambda i: abs(aumentata[i][colonna]))
-        if abs(aumentata[pivot][colonna]) <= tolleranza:
-            return None
-        aumentata[colonna], aumentata[pivot] = aumentata[pivot], aumentata[colonna]
-        divisore = aumentata[colonna][colonna]
-        aumentata[colonna] = [valore / divisore for valore in aumentata[colonna]]
-        for i in range(n):
-            if i == colonna:
-                continue
-            fattore = aumentata[i][colonna]
-            aumentata[i] = [
-                valore - fattore * riferimento
-                for valore, riferimento in zip(aumentata[i], aumentata[colonna])
-            ]
-    return [riga[n:] for riga in aumentata]
+    return gauss_jordan(matrice, tolleranza)
 
 
 def _norma_infinito_matrice(matrice: list[list[float]]) -> float:
@@ -5052,11 +5029,7 @@ def _covarianza(
         raise ValueError("La covarianza richiede vettori completi e finiti.")
     if richiede_rango_pieno and n <= p:
         raise ValueError("Per Mahalanobis classica servono più righe complete delle colonne.")
-    medie = [sum(riga[j] for riga in righe) / n for j in range(p)]
-    return [[
-        sum((riga[j] - medie[j]) * (riga[k] - medie[k]) for riga in righe) / (n - 1)
-        for k in range(p)
-    ] for j in range(p)]
+    return dispersione_centrata(righe, n - 1)
 
 
 

@@ -366,3 +366,41 @@ def dtw_costo_medio(x, y, costo_tipo, finestra, peso_ritardo, tau,
     if not cammini:
         raise ValueError("Non esistono cammini di allineamento DTW ammissibili.")
     return min(costo / lunghezza for lunghezza, costo in cammini.items())
+
+def dispersione_centrata(righe, divisore=None, somma=sum):
+    """Matrice degli scarti centrati: Gram, covarianza /n oppure /(n-1).
+
+    Righe complete, rettangolari e non vuote; divisore positivo oppure None.
+    La scelta del divisore e della somma resta al chiamante.
+    """
+    n, p = len(righe), len(righe[0])
+    medie = [somma(r[j] for r in righe) / n for j in range(p)]
+    A = [[somma((r[i] - medie[i]) * (r[j] - medie[j]) for r in righe)
+          for j in range(p)] for i in range(p)]
+    if divisore is not None:
+        return [[v / divisore for v in r] for r in A]
+    return A
+
+
+def gauss_jordan(matrice, tolleranza, *, inclusiva=True, converti_float=True):
+    """Inversione con pivot parziale; soglia assoluta fornita dal chiamante.
+
+    La validazione della forma e la scala della soglia sono politiche esterne.
+    La modalità inclusiva rifiuta anche un pivot esattamente sulla soglia.
+    """
+    n = len(matrice)
+    A = [(list(map(float, r)) if converti_float else list(r))
+         + [float(i == j) for j in range(n)] for i, r in enumerate(matrice)]
+    for colonna in range(n):
+        pivot = max(range(colonna, n), key=lambda i: abs(A[i][colonna]))
+        valore = abs(A[pivot][colonna])
+        if valore < tolleranza or (inclusiva and valore == tolleranza):
+            return None
+        A[colonna], A[pivot] = A[pivot], A[colonna]
+        divisore = A[colonna][colonna]
+        A[colonna] = [v / divisore for v in A[colonna]]
+        for i in range(n):
+            if i != colonna:
+                fattore = A[i][colonna]
+                A[i] = [v - fattore * u for v, u in zip(A[i], A[colonna])]
+    return [r[n:] for r in A]
