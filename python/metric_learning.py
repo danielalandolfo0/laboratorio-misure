@@ -436,13 +436,15 @@ def _indici_coppia(chiave, indici):
     return indici[a], indici[b]
 
 
-def cerca_configurazione(gruppi, vincoli, indici, gamma=GAMMA, lambda_=LAMBDA):
+def cerca_configurazione(gruppi, vincoli, indici, gamma=GAMMA, lambda_=LAMBDA, profilo=None):
     """Una misura per blocco, con ottimizzazione dei pesi per ogni scelta.
 
     Ricerca esaustiva fino a 256 configurazioni; oltre quella soglia,
     ricerca coordinata con al massimo sei partenze e otto passate,
     esattamente come nel trainer JS. Il criterio di miglioramento
-    usa tolleranza 1e-12. Una cache evita valutazioni identiche.
+    usa tolleranza 1e-12. Due cache distinte evitano di rivalutare
+    configurazioni e di risolvere problemi sui pesi con delta identici.
+    Nessuna approssimazione o arrotondamento nella chiave.
     """
     from itertools import product
     dimensione = len(gruppi)
@@ -451,18 +453,24 @@ def cerca_configurazione(gruppi, vincoli, indici, gamma=GAMMA, lambda_=LAMBDA):
     coppie = [(*_indici_coppia(v["left"], indici),
                *_indici_coppia(v["right"], indici)) for v in vincoli]
     # Precalcola delta per ciascuna misura e vincolo, indipendente dai pesi.
-    colonne = [[[
+    colonne = [[tuple(
         opt["matrix"][a][b] - opt["matrix"][c][d]
-        for a,b,c,d in coppie] for opt in gruppo] for gruppo in gruppi]
+        for a,b,c,d in coppie) for opt in gruppo] for gruppo in gruppi]
     cache = {}
+    cache_pesi = {}
 
     def valuta(scelta):
         scelta = tuple(scelta)
         if scelta not in cache:
-            deltas = [[colonne[r][j][k] for r,j in enumerate(scelta)]
-                      for k in range(len(coppie))]
-            fitted = ottimizza_pesi(deltas, dimensione, gamma, lambda_)
-            cache[scelta] = {"choice": scelta, **fitted}
+            # La loss e l'intero metodo di ottimizzazione dipendono solo
+            # da delta, gamma e lambda (gli ultimi due sono fissi qui).
+            # Non si identificano le matrici: possono differire su coppie
+            # non osservate. Si mantiene la scelta originale per i ranghi.
+            firma = tuple(colonne[r][j] for r,j in enumerate(scelta))
+            if firma not in cache_pesi:
+                deltas = list(zip(*firma))
+                cache_pesi[firma] = ottimizza_pesi(deltas, dimensione, gamma, lambda_)
+            cache[scelta] = {"choice": scelta, **cache_pesi[firma]}
         return cache[scelta]
 
     migliore = None
@@ -493,6 +501,10 @@ def cerca_configurazione(gruppi, vincoli, indici, gamma=GAMMA, lambda_=LAMBDA):
                     break
             if migliore is None or corrente["objective"] < migliore["objective"] - TOLLERANZA:
                 migliore = corrente
+    if profilo is not None:
+        profilo.update({"configurazioni_valutate": len(cache),
+                        "ottimizzazioni_eseguite": len(cache_pesi),
+                        "ottimizzazioni_riutilizzate": len(cache)-len(cache_pesi)})
     return migliore, totale
 
 
@@ -560,7 +572,7 @@ def apprendi(configurazione: dict, profilo=None) -> dict:
     t1 = perf_counter()
     gruppi = _prepara_blocchi(blocchi,len(ids))
     t2 = perf_counter()
-    migliore, totale = cerca_configurazione(gruppi,vincoli["retained"],indici,gamma,lambda_)
+    migliore, totale = cerca_configurazione(gruppi,vincoli["retained"],indici,gamma,lambda_,profilo)
     t3 = perf_counter()
     scelta = [gruppi[r][j] for r,j in enumerate(migliore["choice"])]
     pesi = migliore["weights"]
