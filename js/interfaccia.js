@@ -4,6 +4,7 @@
   const $ = id => document.getElementById(id);
   const M = window.Misure;
   let timerFormula;
+  let ultimoCalcolo = 0;
 
   const configurazioni = {
     numeric: {
@@ -280,25 +281,53 @@
     else disegnaStringhe(risultato);
   }
 
-  function eseguiCalcolo() {
+  async function eseguiCalcolo() {
+    const numeroCalcolo = ++ultimoCalcolo;
     const messaggio = $("error");
     try {
       const tipoDati = tipoDatiCorrente();
       const x = tipoDati === "string" ? M.leggiStringa($("vector-x").value) : M.leggiVettore($("vector-x").value);
       const y = tipoDati === "string" ? M.leggiStringa($("vector-y").value) : M.leggiVettore($("vector-y").value);
       const parametri = leggiParametri();
-      const risultato = tipoDati === "numeric"
-        ? M.calcolaNumerica(misuraCorrente(), x, y, parametri)
-        : tipoDati === "binary"
-          ? M.calcolaBinaria(misuraCorrente(), x, y, parametri)
-          : M.calcolaStringa(misuraCorrente(), x, y);
+      const tipo = misuraCorrente();
+      let risultato, motore = "javascript";
+      if (tipoDati === "binary" && window.Preprocessing?.calcolaBinaria) {
+        aggiornaTesti(parametri);
+        $("result").textContent = "Calcolo…";
+        delete $("result").dataset.motore;
+        messaggio.style.display = "none";
+        try {
+          risultato = await window.Preprocessing.calcolaBinaria(tipo, x, y, parametri);
+          motore = "python";
+        } catch (errore) {
+          // Il fallback è solo per indisponibilità dell'interprete/modulo,
+          // non per errori matematici o dati non validi.
+          if (!errore.motoreNonDisponibile) throw errore;
+          risultato = M.calcolaBinaria(tipo, x, y, parametri);
+        }
+      } else {
+        risultato = tipoDati === "numeric"
+          ? M.calcolaNumerica(tipo, x, y, parametri)
+          : tipoDati === "binary"
+            ? M.calcolaBinaria(tipo, x, y, parametri)
+            : M.calcolaStringa(tipo, x, y);
+      }
+      // Una risposta asincrona precedente non deve sovrascrivere
+      // una misura o un esempio scelti nel frattempo.
+      if (numeroCalcolo !== ultimoCalcolo) return;
       aggiornaTesti(parametri);
+      $("result").dataset.motore = motore;
       $("result").textContent = M.formatta(risultato.valore);
       aggiornaPannelli(x, y, risultato);
       messaggio.classList.toggle("notice", !risultato.definita);
       messaggio.textContent = risultato.definita ? "" : risultato.messaggio;
       messaggio.style.display = risultato.definita ? "none" : "block";
     } catch (e) {
+      if (numeroCalcolo !== ultimoCalcolo) return;
+      if ($("result").textContent === "Calcolo…") {
+        $("result").textContent = "—";
+        delete $("result").dataset.motore;
+      }
       messaggio.classList.remove("notice");
       messaggio.textContent = e.message;
       messaggio.style.display = "block";

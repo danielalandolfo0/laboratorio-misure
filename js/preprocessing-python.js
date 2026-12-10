@@ -2,6 +2,8 @@
 (function () {
   "use strict";
 
+  let runtimePython = null;
+  let caricamentoMisure = null;
   let anteprimaImportazionePython = null;
   let analizzaCsvPython = null;
   let creaCsvPython = null;
@@ -27,6 +29,7 @@
     calcolaMatricePython = pyodide.globals.get("calcola_matrice_json");
     creaRapportoPython = pyodide.globals.get("crea_rapporto_json");
     analizzaDiagnosiPython = pyodide.globals.get("analizza_diagnosi_numerica_json");
+    runtimePython = pyodide;
   })();
 
   async function anteprimaImportazione(testo, opzioni = {}) {
@@ -105,5 +108,39 @@
     return risposta;
   }
 
-  window.Preprocessing = { ready, anteprimaImportazione, preparaTabella, creaCsv, creaPiano, calcolaMatrice, creaRapporto, analizzaDiagnosi };
+  // Caricamento pigro: il calcolatore numerico e il CSV non devono
+  // attendere il modulo aggiuntivo. Si riutilizza lo stesso interprete.
+  async function caricaMisure() {
+    await ready;
+    const risposta = await fetch("python/misure.py?v=20261210-binarie1", {cache: "no-cache"});
+    if (!risposta.ok) throw new Error("Non è stato possibile caricare le misure Python.");
+    const codice = await risposta.text();
+    // Namespace separato per non alterare le funzioni del preprocessing.
+    const spazio = runtimePython.runPython("dict()");
+    try {
+      await runtimePython.runPythonAsync(codice, {globals: spazio});
+      return spazio.get("calcola_binaria_json");
+    } finally {
+      spazio.destroy();
+    }
+  }
+
+  async function calcolaBinaria(tipo, x, y, parametri = {}) {
+    if (!caricamentoMisure) caricamentoMisure = caricaMisure();
+    let calcola;
+    try {
+      calcola = await caricamentoMisure;
+    } catch (causa) {
+      caricamentoMisure = null;
+      const errore = new Error("Motore Python delle misure non disponibile.", {cause: causa});
+      errore.motoreNonDisponibile = true;
+      throw errore;
+    }
+    const risposta = JSON.parse(calcola(tipo, JSON.stringify(x),
+      JSON.stringify(y), JSON.stringify(parametri)));
+    if (!risposta.ok) throw new Error(risposta.errore);
+    return risposta.risultato;
+  }
+
+  window.Preprocessing = { ready, anteprimaImportazione, preparaTabella, creaCsv, creaPiano, calcolaMatrice, creaRapporto, analizzaDiagnosi, calcolaBinaria };
 })();

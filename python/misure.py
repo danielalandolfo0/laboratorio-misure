@@ -96,3 +96,21 @@ def calcola_binaria(tipo: str, x: Sequence, y: Sequence,
         raise ValueError("Misura binaria non riconosciuta.")
 
     return {"definita": True, "valore": valore, "distanza": valore, "conteggi": c}
+
+
+def calcola_binaria_json(tipo: str, x_json: str, y_json: str,
+                        parametri_json: str) -> str:
+    """Interfaccia JSON per il browser; nessuna logica matematica aggiuntiva."""
+    import json
+    try:
+        risultato = calcola_binaria(tipo, json.loads(x_json), json.loads(y_json),
+                                    json.loads(parametri_json))
+        # JSON non ammette NaN o infinito. Come il calcolatore JS, il
+        # frontend visualizza un valore non finito come "Non definita".
+        for chiave in ("valore", "distanza"):
+            valore = risultato[chiave]
+            if valore is not None and not math.isfinite(valore):
+                risultato[chiave] = None
+        return json.dumps({"ok": True, "risultato": risultato}, allow_nan=False)
+    except (ValueError, TypeError, OverflowError) as errore:
+        return json.dumps({"ok": False, "errore": str(errore)})
