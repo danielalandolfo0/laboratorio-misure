@@ -6,6 +6,7 @@ const {chromium} = require("playwright");
   const browser = await chromium.launch(process.env.PAPILA_CHROMIUM_PATH ? {executablePath:process.env.PAPILA_CHROMIUM_PATH} : {});
   try {
     const page = await browser.newPage();
+    page.setDefaultTimeout(180000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await page.goto("http://127.0.0.1:8765/");
@@ -53,6 +54,7 @@ const {chromium} = require("playwright");
     }
     assert.ok(answered>=4);
     await page.locator("#papila-start").click();
+    await page.evaluate(()=>{window.LearningTrainer={train(){throw Error("Fallback JS inatteso");}};});
     const config=await page.evaluate(() => JSON.parse(sessionStorage.getItem("laboratorio-misure:papila-config:v1")));
     const candidates=new Set(config.blocks.flatMap(block=>block.candidateMeasures));
     for (const measure of ["minkowski","mahalanobis","canberra","braycurtis","hellinger","jensen_shannon","aitchison","cosine","pointwise","dtw","lcss"])
@@ -67,6 +69,8 @@ const {chromium} = require("playwright");
       await page.locator("#papila-next").click();
     }
     assert.equal(await page.locator("#papila-completion").isVisible(),true);
+    await page.locator("#papila-ranking").waitFor({state:"visible"});
+    assert.equal(await page.locator("#papila-result").getAttribute("data-motore"),"python");
     assert.ok(await page.locator("#papila-weights tr").count()>=4);
     assert.match(await page.locator("#papila-weights").innerText(),/Manhattan|Euclidea/);
     assert.equal(await page.locator("#papila-nearest li").count(),10);
