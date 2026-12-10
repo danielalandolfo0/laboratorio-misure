@@ -104,3 +104,56 @@ def rapporto_bray_curtis(x, y):
     if denominatore == 0:
         raise ValueError("Il denominatore di Bray–Curtis non è positivo.")
     return numeratore/denominatore
+
+
+def discordanza_simboli(a,b):
+    """Indicatori di discordanza per sequenze già validate."""
+    return [x != y for x,y in zip(a,b)]
+
+
+def levenshtein(a,b, *, matrice=False):
+    """Edit a costi unitari: matrice dei prefissi oppure solo distanza.
+
+    Quando serve il solo valore, conserva due righe: memoria O(len(b)).
+    La ricorrenza è la stessa per entrambe le modalità.
+    """
+    precedente = list(range(len(b)+1))
+    D = [precedente] if matrice else None
+    for i,x in enumerate(a,1):
+        corrente = [i]
+        for j,y in enumerate(b,1):
+            corrente.append(min(precedente[j]+1, corrente[-1]+1,
+                                precedente[j-1]+(x!=y)))
+        if matrice:
+            D.append(corrente)
+        precedente = corrente
+    return D if matrice else precedente[-1]
+
+
+def damerau_levenshtein(a,b, *, matrice=False):
+    """Damerau–Levenshtein completa (non OSA), costi unitari.
+
+    La matrice con sentinelle serve anche per il solo valore. Soltanto
+    il calcolatore richiede la copia senza sentinelle per visualizzarla.
+    """
+    n,m = len(a),len(b)
+    infinito = n+m
+    H = [[0]*(m+2) for _ in range(n+2)]
+    H[0][0] = infinito
+    for i in range(n+1):
+        H[i+1][0],H[i+1][1] = infinito,i
+    for j in range(m+1):
+        H[0][j+1],H[1][j+1] = infinito,j
+    ultima_riga = {}
+    for i in range(1,n+1):
+        ultima_colonna = 0
+        for j in range(1,m+1):
+            i1,j1 = ultima_riga.get(b[j-1],0),ultima_colonna
+            costo = int(a[i-1]!=b[j-1])
+            if costo == 0:
+                ultima_colonna = j
+            H[i+1][j+1] = min(H[i][j]+costo,H[i+1][j]+1,H[i][j+1]+1,
+                              H[i1][j1]+(i-i1-1)+1+(j-j1-1))
+        ultima_riga[a[i-1]] = i
+    valore = H[n+1][m+1]
+    return {"valore":valore,"matrice":[r[1:] for r in H[1:]]} if matrice else valore

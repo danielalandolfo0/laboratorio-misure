@@ -489,6 +489,37 @@ class TestApprendimento(unittest.TestCase):
         self.assertTrue(math.isinf(base.norma_pesata_logaritmica([1e308],1.,[10.])))
         with self.assertRaises(ValueError):csv._norma_minkowski_stabile([1e308],1.,[10.])
 
+    def test_primitive_stringhe(self):
+        import itertools
+        import matematica_base as base
+        import preprocessing as csv
+        import misure as calc
+        for modulo in (csv,calc):
+            for nome in ("discordanza_simboli","levenshtein","damerau_levenshtein"):
+                self.assertIs(getattr(modulo,nome),getattr(base,nome))
+        self.assertEqual(base.damerau_levenshtein("CA","ABC"),2)
+        self.assertEqual(base.levenshtein("CA","ABC"),3)
+        self.assertEqual(base.levenshtein("",""),0)
+        self.assertEqual(base.damerau_levenshtein("",""),0)
+        self.assertEqual(base.levenshtein(["a","b"],["a","c"],matrice=True),
+                         [[0,1,2],[1,0,1],[2,1,1]])
+        parole=[""]+["".join(v) for n in range(1,4) for v in itertools.product("ab",repeat=n)]
+        parole+=["CA","ABC","è","é","🙂a","a🙂"]
+        for a,b in itertools.product(parole,repeat=2):
+            l=base.levenshtein(a,b)
+            d=base.damerau_levenshtein(a,b)
+            self.assertEqual(l,calc.matrice_levenshtein(a,b)[-1][-1])
+            self.assertEqual(d,calc.matrice_damerau_levenshtein(a,b)["valore"])
+            self.assertEqual(csv._levenshtein_normalizzata(a,b),l/max(len(a),len(b)) if a or b else 0)
+            self.assertEqual(csv._damerau_levenshtein_normalizzata(a,b),d/max(len(a),len(b)) if a or b else 0)
+            if len(a)==len(b):
+                h=sum(base.discordanza_simboli(a,b))
+                self.assertEqual(calc.calcola_stringa("string_hamming",a,b)["valore"],h)
+                self.assertEqual(csv._hamming_normalizzata(a,b),h/len(a) if a else 0)
+        with self.assertRaises(ValueError):calc.calcola_stringa("levenshtein_normalized","","")
+        with self.assertRaises(ValueError):calc.calcola_stringa("string_hamming_normalized","","")
+        self.assertEqual(csv._levenshtein_normalizzata("",""),0)
+
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),
                      ([[1]],1,-1,.01), ([[1]],1,.05,-1)):
