@@ -557,6 +557,29 @@ class TestApprendimento(unittest.TestCase):
         self.assertAlmostEqual(base.pearson_diretto(rx,ry),math.sqrt(3)/2)
         self.assertAlmostEqual(base.coefficiente_pearson(rx,ry),math.sqrt(3)/2)
 
+    def test_distribuzioni_condivise(self):
+        import matematica_base as base
+        import preprocessing as csv
+        import metric_learning as demo
+        for p,q in (([1.,0.],[0.,1.]), ([.2,.3,.5],[.4,.1,.5]),
+                    ([0.,.5,.5],[0.,.5,.5])):
+            h_csv = base.hellinger_csv(p,q)
+            h_demo = base.hellinger_demo(p,q,demo._somma)
+            self.assertAlmostEqual(h_csv,h_demo,places=14)
+            js_csv = base.jensen_shannon_intercalata(p,q)
+            js_demo = base.jensen_shannon_separata(p,q,demo._somma)
+            self.assertAlmostEqual(js_csv,js_demo,places=14)
+            self.assertEqual(csv._distanza_distribuzioni(p,q,"hellinger","probabilita"),h_csv)
+            self.assertEqual(csv._distanza_distribuzioni(p,q,"jensen_shannon","probabilita"),
+                             math.sqrt(max(0.,min(1.,js_csv/math.log(2.)))))
+        self.assertEqual(base.termine_kl(0.,0.),0.)
+        self.assertEqual(base.hellinger_csv([1.,0.],[0.,1.]),1.)
+        self.assertAlmostEqual(base.jensen_shannon_intercalata([1.,0.],[0.,1.]),math.log(2.))
+        self.assertAlmostEqual(sum(base.clr([1.,2.,4.])),0.)
+        self.assertEqual(demo._clr([1.,2.,4.]),base.clr([1.,2.,4.],demo._somma))
+        with self.assertRaises(ValueError):
+            csv._distanza_distribuzioni([0.,0.],[1.,0.],"hellinger","masse")
+
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),
                      ([[1]],1,-1,.01), ([[1]],1,.05,-1)):

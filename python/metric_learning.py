@@ -7,7 +7,8 @@ import math
 from time import perf_counter
 from collections.abc import Sequence
 from matematica_base import (quantile_lineare, media_dev_std,
-                             coseno_sequenziale, pearson_sequenziale)
+                             coseno_sequenziale, pearson_sequenziale,
+                             hellinger_demo, jensen_shannon_separata, clr)
 
 GAMMA = 0.05
 LAMBDA = 0.01
@@ -217,9 +218,7 @@ def _chiusura(v):
 
 
 def _clr(v):
-    logaritmi = [math.log(x) for x in v]
-    media = _somma(logaritmi) / len(v)
-    return [x - media for x in logaritmi]
+    return clr(v, _somma)
 
 
 def _correlazione(a, b):
@@ -299,11 +298,8 @@ def funzione_dissimilarita(misura, vettori):
             if p is None or q is None:
                 return None
             if misura == "hellinger":
-                return math.sqrt(_somma((math.sqrt(x)-math.sqrt(y))**2 for x,y in zip(p,q))) / math.sqrt(2)
-            medio = [(x+y)/2 for x,y in zip(p,q)]
-            def kl(x, y):
-                return _somma(v * math.log(v/u) if v > 0 else 0 for v,u in zip(x,y))
-            return math.sqrt(max(0, (kl(p, medio)+kl(q, medio))/2))
+                return hellinger_demo(p, q, _somma)
+            return math.sqrt(max(0, jensen_shannon_separata(p, q, _somma)))
         if misura == "aitchison":
             if any(v <= 0 for v in (*a, *b)):
                 return None

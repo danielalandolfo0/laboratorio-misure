@@ -17,7 +17,8 @@ from matematica_base import (quantile_lineare as quantile, media_dev_std, ranghi
                              norma_pesata_logaritmica, contributi_canberra, rapporto_bray_curtis,
                              discordanza_simboli, levenshtein, damerau_levenshtein,
                              kendall_conteggi, kendall_da_conteggi,
-                             coseno_diretto, pearson_diretto as _correlazione_pearson)
+                             coseno_diretto, pearson_diretto as _correlazione_pearson,
+                             hellinger_csv, jensen_shannon_intercalata)
 
 
 MANCANTI = {"", "na", "n/a", "null", "?"}
@@ -5835,18 +5836,9 @@ def _distanza_distribuzioni(
     p = _normalizza_masse_distribuzione(x, natura)
     q = _normalizza_masse_distribuzione(y, natura)
     if id_misura == "hellinger":
-        quadrato = math.fsum(
-            (math.sqrt(a) - math.sqrt(b)) ** 2 for a, b in zip(p, q)
-        ) / 2.0
-        return math.sqrt(max(0.0, min(1.0, quadrato)))
+        return hellinger_csv(p, q)
     if id_misura == "jensen_shannon":
-        divergenza = 0.0
-        for a, b in zip(p, q):
-            media = (a + b) / 2.0
-            if a > 0:
-                divergenza += a * math.log(a / media) / 2.0
-            if b > 0:
-                divergenza += b * math.log(b / media) / 2.0
+        divergenza = jensen_shannon_intercalata(p, q)
         return math.sqrt(max(0.0, min(1.0, divergenza / math.log(2.0))))
     raise ValueError("Misura di confronto fra distribuzioni non riconosciuta.")
 
