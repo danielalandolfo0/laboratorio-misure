@@ -63,14 +63,27 @@ async function main() {
     }).catch(()=>{});
   }
   const checkpoint = name => {phases.push(name); console.log("[Quattro percorsi] "+name);};
+  async function mostraControllo(node) {
+    await node.waitFor({state:"attached"});
+    if(!await node.isVisible() && await node.evaluate(el=>!!el.closest("#adaptive-questions"))){
+      // La modalità "tutte le domande" è una funzione pubblica del sito,
+      // non una modifica del DOM. La guida può poi tornare alla modalità focalizzata.
+      const toggle=page.locator("#question-focus-all");
+      if(await toggle.isVisible() && await toggle.getAttribute("aria-pressed")!=="true")
+        await toggle.click();
+    }
+    await node.waitFor({state:"visible"});
+  }
   async function choose(css, value) {
     const node=page.locator(css);
+    await mostraControllo(node);
     await node.selectOption(value);
     assert.equal(await page.locator(css).inputValue(),value,
       "Selezione persa: "+css);
   }
   async function enter(css,value,triggerChange=false) {
     const node=page.locator(css);
+    await mostraControllo(node);
     await node.fill(value);
     if(triggerChange) await node.dispatchEvent("change");
   }
