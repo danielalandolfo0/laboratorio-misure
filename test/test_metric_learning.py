@@ -6,6 +6,7 @@ import random
 import subprocess
 import sys
 import unittest
+from time import perf_counter
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
@@ -200,6 +201,45 @@ class TestApprendimento(unittest.TestCase):
         self.assertEqual(matrice_ranghi([[0,0],[0,0]],[10,2]),[[2,1],[2,1]])
         self.assertTrue(json.loads(apprendi_json(json.dumps(casi[0])))["ok"])
         self.assertFalse(json.loads(apprendi_json(json.dumps({**casi[0],"answers":[]})))["ok"])
+
+    def test_ottimizzazione_risultati_identici(self):
+        # Riferimento: algoritmo precedente, usando le funzioni matematiche
+        # pubbliche. Stesso ordine delle operazioni, stessi iterati.
+        def precedente(deltas, n, gamma, lambda_):
+            w = [1/n]*n
+            best, minimo = w[:], funzione_obiettivo(w,deltas,gamma,lambda_)
+            for t in range(1800):
+                g = sottogradiente(w,deltas,gamma,lambda_)
+                eta = .18/math.sqrt(t+1)
+                w = proiezione_simplesso([v-eta*x for v,x in zip(w,g)])
+                L = funzione_obiettivo(w,deltas,gamma,lambda_)
+                if L < minimo:
+                    best, minimo = w[:], L
+            return {"weights":best,"objective":minimo}
+        rng=random.Random(72)
+        casi=[([[rng.uniform(-1,1) for _ in range(n)] for _ in range(m)],n,.05,.01)
+              for n in (1,2,8,12) for m in (1,20,40)]
+        t0=perf_counter()
+        attesi=[precedente(*c) for c in casi]
+        t1=perf_counter()
+        risultati=[ottimizza_pesi(*c) for c in casi]
+        t2=perf_counter()
+        self.assertEqual(risultati,attesi)
+        print(f"Benchmark sottogradiente: riferimento {t1-t0:.3f}s, ottimizzato {t2-t1:.3f}s")
+        # Tempi informativi: non imporre soglie dipendenti dall'hardware.
+
+    def test_profilo(self):
+        cfg={"rowIds":[1,2,3],"blocks":[{"id":"a","label":"A","vectors":[[0],[1],[4]],
+             "candidateMeasures":["manhattan"]}],"answers":[{"chosen":[1,2],"excluded":3}]}
+        r=json.loads(apprendi_json(json.dumps(cfg)))
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["risultato"],apprendi(cfg))
+        profilo=r["profilo"]
+        self.assertEqual(profilo["matrici_candidate"],1)
+        self.assertEqual(profilo["istanze"],3)
+        for k,v in profilo.items():
+            if k.endswith("_ms"):
+                self.assertTrue(math.isfinite(v) and v>=0)
 
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),

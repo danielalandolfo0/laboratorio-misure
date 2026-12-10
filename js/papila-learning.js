@@ -196,6 +196,7 @@
     if (event.target.matches(".papila-assignment")) assigned.set(event.target.dataset.key,event.target.value);
   });
   $("papila-confirm-blocks").addEventListener("click", () => {
+    void window.LearningPython.prepara();
     $("papila-scaling").innerHTML = groupsFor(selectedKeys).map(({name,columns}) => {
       const binary = isBinary(columns);
       const value = binary ? "none" : scalings.get(name) || "minmax";
