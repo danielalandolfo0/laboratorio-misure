@@ -253,3 +253,46 @@ def coseno_sequenziale(x, y, prodotto_scalare, soglia=1e-12):
 def pearson_sequenziale(x, y, somma, prodotto_scalare, soglia=1e-12):
     return coseno_sequenziale(centra_diretto(x, somma), centra_diretto(y, somma),
                               prodotto_scalare, soglia)
+
+def scarti_radici_quadrati(p, q, somma=math.fsum):
+    """Somma dei quadrati degli scarti fra le radici delle probabilità."""
+    return somma((math.sqrt(a) - math.sqrt(b)) ** 2 for a, b in zip(p, q))
+
+
+def termine_kl(a, b):
+    """Termine della divergenza KL; per a=0 vale zero per continuità."""
+    return a * math.log(a / b) if a > 0 else 0
+
+
+def jensen_shannon_intercalata(p, q):
+    """Divergenza JS naturale: somma intercalata dei mezzi termini (CSV)."""
+    divergenza = 0.0
+    for a, b in zip(p, q):
+        media = (a + b) / 2.0
+        if a > 0:
+            divergenza += termine_kl(a, media) / 2.0
+        if b > 0:
+            divergenza += termine_kl(b, media) / 2.0
+    return divergenza
+
+
+def jensen_shannon_separata(p, q, somma):
+    """Divergenza JS naturale: due somme KL separate (demo)."""
+    medio = [(a + b) / 2 for a, b in zip(p, q)]
+    def kl(x, y):
+        return somma(termine_kl(v, u) for v, u in zip(x, y))
+    return (kl(p, medio) + kl(q, medio)) / 2
+
+
+def hellinger_csv(p, q):
+    quadrato = scarti_radici_quadrati(p, q) / 2.0
+    return math.sqrt(max(0.0, min(1.0, quadrato)))
+
+
+def hellinger_demo(p, q, somma):
+    return math.sqrt(scarti_radici_quadrati(p, q, somma)) / math.sqrt(2)
+
+
+def clr(v, somma=sum):
+    """Centered log-ratio su componenti strettamente positive."""
+    return centra_diretto([math.log(x) for x in v], somma)
