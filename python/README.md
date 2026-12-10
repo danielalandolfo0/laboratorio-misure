@@ -142,12 +142,16 @@ controlla gli invarianti. I mancanti e i contributi non definiti
 non sono sostituiti automaticamente con zero. In particolare,
 una coppia senza alcun contributo valido blocca la matrice finale.
 
+## Correzioni matematiche successive al refactoring
+
+- Kendall: sostituito il confronto per prodotto degli scarti con il
+  confronto diretto degli ordini anche nel CSV. Evita che il prodotto
+  di due scarti non nulli arrotondato a zero trasformi una concordanza
+  in discordanza. Test con scarti subnormali, grandi, pari merito e
+  dissimilarità (1-tau)/2.
+
 ## Limiti aperti (non corretti dal refactoring)
 
-- Kendall nel CSV conserva il confronto per prodotto degli scarti:
-  per scarti di ordine 1e-200 il prodotto può andare in underflow
-  e una coppia concordante può essere contata come discordante.
-  Il confronto diretto dei segni è già disponibile nel modulo comune.
 - La matrice dei ranghi del trainer non forza il rango 1 sulla
   diagonale quando esistono istanze distinte a dissimilarità nulla.
   La tolleranza di confronto dei ranghi può inoltre dare luogo a

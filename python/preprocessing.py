@@ -5449,7 +5449,7 @@ def _kendall_tau_b(x: list[float], y: list[float]) -> float | None:
     """
     if len(x) != len(y) or len(x) < 2:
         return None
-    return kendall_da_conteggi(*kendall_conteggi(x,y,prodotto_legacy=True))
+    return kendall_da_conteggi(*kendall_conteggi(x,y))
 
 
 

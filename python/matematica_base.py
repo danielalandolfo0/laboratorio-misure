@@ -159,11 +159,11 @@ def damerau_levenshtein(a,b, *, matrice=False):
     return {"valore":valore,"matrice":[r[1:] for r in H[1:]]} if matrice else valore
 
 
-def kendall_conteggi(x,y, *, prodotto_legacy=False):
+def kendall_conteggi(x,y):
     """Conteggi C, D, Tx, Ty; esclude i pari merito congiunti.
 
-    prodotto_legacy conserva temporaneamente il confronto tramite
-    prodotto degli scarti del CSV, anche in caso di underflow.
+    Il confronto diretto degli ordini evita underflow e overflow
+    del prodotto degli scarti.
     """
     C = D = Tx = Ty = 0
     for i in range(len(x)-1):
@@ -176,7 +176,7 @@ def kendall_conteggi(x,y, *, prodotto_legacy=False):
                 Tx += 1
             elif sy == 0:
                 Ty += 1
-            elif ((x[i]-x[j])*(y[i]-y[j])>0 if prodotto_legacy else sx==sy):
+            elif sx == sy:
                 C += 1
             else:
                 D += 1

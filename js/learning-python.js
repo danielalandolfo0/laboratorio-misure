@@ -7,10 +7,10 @@
     const t0 = performance.now();
     if (typeof loadPyodide !== "function") throw Error("Python non disponibile.");
     const runtime = await loadPyodide({indexURL:"https://cdn.jsdelivr.net/pyodide/v0.29.0/full/"});
-    const comune = await fetch("python/matematica_base.py?v=20261210-common10",{cache:"no-cache"});
+    const comune = await fetch("python/matematica_base.py?v=20261210-kendall-fix1",{cache:"no-cache"});
     if (!comune.ok) throw Error("Modulo matematico comune non disponibile.");
     runtime.FS.writeFile("matematica_base.py", await comune.text());
-    const risposta = await fetch("python/metric_learning.py?v=20261210-common10",{cache:"no-cache"});
+    const risposta = await fetch("python/metric_learning.py?v=20261210-kendall-fix1",{cache:"no-cache"});
     if (!risposta.ok) throw Error("Modulo di apprendimento non disponibile.");
     await runtime.runPythonAsync(await risposta.text());
     return {runtime, apprendi:runtime.globals.get("apprendi_json"), statistiche:runtime.globals.get("statistiche_riscalamento_json"), ammissibilita:runtime.globals.get("ammissibilita_demo_json"), caricamento_ms:performance.now()-t0};
