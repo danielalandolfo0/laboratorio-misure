@@ -296,3 +296,73 @@ def hellinger_demo(p, q, somma):
 def clr(v, somma=sum):
     """Centered log-ratio su componenti strettamente positive."""
     return centra_diretto([math.log(x) for x in v], somma)
+
+def lunghezza_lcss(x, y, tolleranza_valori, tempi_x=None, tempi_y=None,
+                   tolleranza_tempo=None):
+    """LCSS con memoria O(len(y)); eventuale vincolo sui timestamp.
+
+    I chiamanti validano dati, tolleranze e limiti di complessità.
+    """
+    n, m = len(x), len(y)
+    prev = [0] * (m + 1)
+    for i in range(1, n + 1):
+        curr = [0] * (m + 1)
+        for j in range(1, m + 1):
+            if (abs(x[i-1] - y[j-1]) <= tolleranza_valori
+                    and (tolleranza_tempo is None
+                         or abs(tempi_x[i-1] - tempi_y[j-1]) <= tolleranza_tempo)):
+                curr[j] = prev[j-1] + 1
+            else:
+                curr[j] = max(prev[j], curr[j-1])
+        prev = curr
+    return prev[m]
+
+
+def dtw_costo_totale(a, b):
+    """DTW con costo locale assoluto, divisa per len(a)+len(b)."""
+    n, m = len(a), len(b)
+    D = [[math.inf] * (m + 1) for _ in range(n + 1)]
+    D[0][0] = 0.0
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            D[i][j] = abs(a[i-1] - b[j-1]) + min(D[i-1][j], D[i][j-1], D[i-1][j-1])
+    return D[n][m] / (n + m)
+
+
+def dtw_costo_medio(x, y, costo_tipo, finestra, peso_ritardo, tau,
+                   tempi_x, tempi_y):
+    """Minimo del costo per passo, conservando i costi per lunghezza.
+
+    Diverso dalla DTW a costo totale con normalizzazione fissa.
+    I parametri devono essere già validati.
+    """
+    n, m = len(x), len(y)
+    # Ogni cammino ammissibile parte da (0,0), termina in (n-1,m-1)
+    # e usa esclusivamente i passi (1,0), (0,1), (1,1).
+    tabella: list[list[dict[int, float]]] = [
+        [dict() for _ in range(m)] for _ in range(n)
+    ]
+    for i in range(n):
+        for j in range(m):
+            if finestra is not None and abs(i - j) > finestra:
+                continue
+            scarto = abs(x[i] - y[j])
+            costo_locale = scarto if costo_tipo == "assoluto" else scarto ** 2
+            if peso_ritardo is not None:
+                costo_locale += peso_ritardo * abs(tempi_x[i] - tempi_y[j]) / tau
+            if i == 0 and j == 0:
+                tabella[i][j][1] = costo_locale
+                continue
+            corrente = tabella[i][j]
+            for ii, jj in ((i - 1, j), (i, j - 1), (i - 1, j - 1)):
+                if ii < 0 or jj < 0:
+                    continue
+                for lunghezza, costo_precedente in tabella[ii][jj].items():
+                    nuova_lunghezza = lunghezza + 1
+                    nuovo_costo = costo_precedente + costo_locale
+                    if nuovo_costo < corrente.get(nuova_lunghezza, math.inf):
+                        corrente[nuova_lunghezza] = nuovo_costo
+    cammini = tabella[-1][-1]
+    if not cammini:
+        raise ValueError("Non esistono cammini di allineamento DTW ammissibili.")
+    return min(costo / lunghezza for lunghezza, costo in cammini.items())
