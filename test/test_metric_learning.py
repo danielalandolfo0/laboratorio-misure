@@ -13,7 +13,8 @@ sys.path.insert(0, str(ROOT / "python"))
 from metric_learning import (funzione_obiettivo, proiezione_simplesso,
                              sottogradiente, ottimizza_pesi, matrice_normalizzata,
                              matrice_categoriale, vincoli_coerenti, apprendi,
-                             apprendi_json, matrice_ranghi, _obiettivo, _sottogradiente)
+                             apprendi_json, matrice_ranghi, _obiettivo, _sottogradiente,
+                             cerca_configurazione)
 
 # Espone le funzioni private soltanto nella VM di test, senza modificare
 # il codice di produzione o ricopiare le formule in JavaScript.
@@ -228,6 +229,36 @@ class TestApprendimento(unittest.TestCase):
         self.assertEqual(risultati,attesi)
         print(f"Benchmark sottogradiente: riferimento {t1-t0:.3f}s, ottimizzato {t2-t1:.3f}s")
         # Tempi informativi: non imporre soglie dipendenti dall'hardware.
+
+    def test_riuso_problemi_identici(self):
+        # Due misure coincidono sulle coppie osservate ma non sulle altre.
+        A=[[0,.1,.4,.7],[.1,0,.8,.2],[.4,.8,0,.3],[.7,.2,.3,0]]
+        B=[r[:] for r in A]
+        B[0][3]=B[3][0]=.9
+        C=[[0,.9,.4,.7],[.9,0,.8,.2],[.4,.8,0,.3],[.7,.2,.3,0]]
+        gruppo=[{"measure":k,"matrix":D} for k,D in zip(("A","B","C"),(A,B,C))]
+        vincoli=[{"left":"1:2","right":"1:3"},{"left":"1:2","right":"2:3"}]
+        indici={i+1:i for i in range(4)}
+        from unittest.mock import patch
+        for n in (1,2,6):
+            with self.subTest(n=n):
+                profilo={}
+                with patch("metric_learning.ottimizza_pesi",wraps=ottimizza_pesi) as opt:
+                    risultato, totale=cerca_configurazione([gruppo]*n,vincoli,indici,profilo=profilo)
+                self.assertEqual(totale,3**n)
+                self.assertEqual(opt.call_count,profilo["ottimizzazioni_eseguite"])
+                self.assertGreater(profilo["ottimizzazioni_riutilizzate"],0)
+                self.assertLess(opt.call_count,profilo["configurazioni_valutate"])
+                # A e B hanno stessi delta: il tie-break deve conservare A.
+                # A prevale anche su C, che rende entrambi i vincoli peggiori.
+                self.assertEqual(risultato["choice"],(0,)*n)
+                atteso=ottimizza_pesi([[A[0][1]-A[0][2]]*n,
+                                       [A[0][1]-A[1][2]]*n],n)
+                self.assertEqual(risultato["weights"],atteso["weights"])
+                self.assertEqual(risultato["objective"],atteso["objective"])
+                if n<=2:
+                    self.assertEqual(profilo["configurazioni_valutate"],3**n)
+                    self.assertEqual(opt.call_count,2**n)
 
     def test_profilo(self):
         cfg={"rowIds":[1,2,3],"blocks":[{"id":"a","label":"A","vectors":[[0],[1],[4]],
