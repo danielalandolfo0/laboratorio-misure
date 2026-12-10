@@ -17,7 +17,7 @@ from matematica_base import (quantile_lineare as quantile, media_dev_std, ranghi
                              norma_pesata_logaritmica, contributi_canberra, rapporto_bray_curtis,
                              discordanza_simboli, levenshtein, damerau_levenshtein,
                              kendall_conteggi, kendall_da_conteggi,
-                             coseno_diretto, pearson_diretto as _correlazione_pearson,
+                             coseno_stabile, coefficiente_pearson as _correlazione_pearson,
                              hellinger_csv, jensen_shannon_intercalata,
                              lunghezza_lcss, dtw_costo_medio,
                              dispersione_centrata, gauss_jordan,
@@ -1755,14 +1755,10 @@ def _diagnosi_numerica(
             ]
             if len(coppie) < 4:
                 continue
-            media_x = sum(x for x, _ in coppie) / len(coppie)
-            media_y = sum(y for _, y in coppie) / len(coppie)
-            numeratore = sum((x - media_x) * (y - media_y) for x, y in coppie)
-            norma_x = math.sqrt(sum((x - media_x) ** 2 for x, _ in coppie))
-            norma_y = math.sqrt(sum((y - media_y) ** 2 for _, y in coppie))
-            if norma_x == 0 or norma_y == 0:
+            x, y = zip(*coppie)
+            correlazione_firmata = _correlazione_pearson(x, y)
+            if correlazione_firmata is None:
                 continue
-            correlazione_firmata = max(-1.0, min(1.0, numeratore / (norma_x * norma_y)))
             correlazione = abs(correlazione_firmata)
             relazioni_coppie.append({
                 "colonne": [nome_x, nome_y],
@@ -5785,7 +5781,7 @@ def _distanza_specializzata(
             return None
         return math.hypot(*(a / norma_x - b / norma_y for a, b in zip(x, y)))
     if metodo == "Dissimilarità coseno":
-        coseno = coseno_diretto(x, y)
+        coseno = coseno_stabile(x, y)
         return None if coseno is None else 1.0 - coseno
     if metodo == "Dissimilarità di Pearson":
         correlazione = _correlazione_pearson(x, y)

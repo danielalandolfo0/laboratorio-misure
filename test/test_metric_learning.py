@@ -548,24 +548,59 @@ class TestApprendimento(unittest.TestCase):
         import metric_learning as demo
         self.assertIs(calc.coefficiente_pearson, base.coefficiente_pearson)
         self.assertIs(calc._coseno_stabile, base.coseno_stabile)
-        self.assertIs(csv._correlazione_pearson, base.pearson_diretto)
-        self.assertIs(csv.coseno_diretto, base.coseno_diretto)
+        self.assertIs(csv._correlazione_pearson, base.coefficiente_pearson)
+        self.assertIs(csv.coseno_stabile, base.coseno_stabile)
         for x,y in (([1.,2.,3.],[2.,4.,6.]), ([1.,2.,3.],[6.,4.,2.]),
                     ([1.,1.,2.],[2.,1.,3.]), ([2.,2.,2.],[1.,2.,3.])):
             r = base.coefficiente_pearson(x,y)
-            for s in (base.pearson_diretto(x,y), demo._correlazione(x,y)):
+            for s in (csv._correlazione_pearson(x,y), demo._correlazione(x,y)):
                 if r is None:
                     self.assertIsNone(s)
                 else:
                     self.assertAlmostEqual(r,s,places=14)
         self.assertAlmostEqual(base.coseno_stabile([1e-200,0.],[1e-200,0.]),1.)
-        self.assertIsNone(base.coseno_diretto([1e-200,0.],[1e-200,0.]))
+        self.assertAlmostEqual(csv.coseno_stabile([1e-200,0.],[1e-200,0.]),1.)
         self.assertIsNone(demo._correlazione([0.,1e-8],[0.,1e-8]))
         self.assertAlmostEqual(base.coefficiente_pearson([0.,1e-8],[0.,1e-8]),1.)
         self.assertIsNone(base.coseno_stabile([0.,0.],[1.,2.]))
         rx,ry = base.ranghi_medi([1,1,3]),base.ranghi_medi([2,1,3])
-        self.assertAlmostEqual(base.pearson_diretto(rx,ry),math.sqrt(3)/2)
+        self.assertAlmostEqual(csv._correlazione_pearson(rx,ry),math.sqrt(3)/2)
         self.assertAlmostEqual(base.coefficiente_pearson(rx,ry),math.sqrt(3)/2)
+
+    def test_correlazioni_csv_scale_estreme(self):
+        import preprocessing as csv
+        for scala in (5e-324,1e-200,1.,1e200,1e308):
+            x = [scala,0.]
+            self.assertEqual(csv._distanza_specializzata(
+                x,x,"Dissimilarità coseno"),0.)
+            self.assertEqual(csv._distanza_specializzata(
+                x,[-scala,0.],"Dissimilarità coseno"),2.)
+            self.assertEqual(csv._distanza_specializzata(
+                x,[0.,scala],"Dissimilarità coseno"),1.)
+            self.assertAlmostEqual(csv._correlazione_pearson(x,x),1.)
+            self.assertAlmostEqual(csv._correlazione_pearson(x,x[::-1]),-1.)
+            self.assertAlmostEqual(csv._distanza_specializzata(
+                x,x[::-1],"Dissimilarità di Pearson"),2.)
+        x = [-1e308,1e308]
+        self.assertAlmostEqual(csv._correlazione_pearson(x,x),1.)
+        self.assertAlmostEqual(csv._correlazione_pearson(x,x[::-1]),-1.)
+        x = [1e308,math.nextafter(1e308,math.inf)]
+        self.assertAlmostEqual(csv._correlazione_pearson(x,[0.,1.]),1.)
+        self.assertIsNone(csv._correlazione_pearson([1e308]*3,[1.,2.,3.]))
+        self.assertIsNone(csv._distanza_specializzata(
+            [0.,0.],[1.,2.],"Dissimilarità coseno"))
+        # Diagnostica: dati già tipizzati, senza attribuire al test la
+        # stabilità del calcolo separato delle statistiche descrittive.
+        colonne = {
+            "a":{"statistiche":{"deviazione":1.,"iqr":1.},
+                 "valoriNumerici":[-1e308,-5e307,5e307,1e308]},
+            "b":{"statistiche":{"deviazione":1.,"iqr":1.},
+                 "valoriNumerici":[-2.,-1.,1.,2.]},
+        }
+        # Il calcolo della correlazione è condiviso anche nella diagnostica;
+        # il test del flusso completo resta nella suite CSV.
+        self.assertAlmostEqual(csv._correlazione_pearson(
+            colonne["a"]["valoriNumerici"],colonne["b"]["valoriNumerici"]),1.)
 
     def test_distribuzioni_condivise(self):
         import matematica_base as base

@@ -37,7 +37,7 @@ essere controllata separatamente.
 | Canberra e Bray–Curtis | `contributi_canberra`, `rapporto_bray_curtis` |
 | Stringhe | `discordanza_simboli`, `levenshtein`, `damerau_levenshtein` |
 | Kendall | `kendall_conteggi`, `kendall_da_conteggi` |
-| Coseno e Pearson | `coseno_stabile`, `centra_stabile`, `coefficiente_pearson`, `centra_diretto`, `coseno_diretto`, `pearson_diretto`, `coseno_sequenziale`, `pearson_sequenziale` |
+| Coseno e Pearson | `coseno_stabile`, `centra_stabile`, `coefficiente_pearson`, `centra_diretto`, `coseno_sequenziale`, `pearson_sequenziale` |
 | Hellinger e Jensen–Shannon | `scarti_radici_quadrati`, `hellinger_csv`, `hellinger_demo`, `termine_kl`, `jensen_shannon_intercalata`, `jensen_shannon_separata` |
 | Composizioni | `clr` |
 | Sequenze | `lunghezza_lcss`, `dtw_costo_totale`, `dtw_costo_medio` |
@@ -67,9 +67,9 @@ implicano la disuguaglianza triangolare.
   nella forma 1 - intersezione/unione per parità numerica.
 - **Correlazioni:** il calcolatore restituisce il coefficiente,
   non necessariamente una distanza; Pearson/Spearman nel CSV
-  diventano 1-r, Kendall tau-b diventa (1-r)/2. Le varianti stabili,
-  dirette e sequenziali conservano aritmetica e soglie preesistenti
-  (nel trainer, denominatore maggiore di 1e-12).
+  diventano 1-r, Kendall tau-b diventa (1-r)/2. Calcolatore e CSV
+  condividono il calcolo stabilizzato; il trainer conserva la variante
+  sequenziale e la soglia sul denominatore maggiore di 1e-12.
 - **Distribuzioni:** Hellinger e radice di Jensen–Shannon su
   probabilità ottenute da masse non negative di totale positivo.
   Nel CSV la radice della divergenza JS naturale divisa per ln(2)
@@ -156,14 +156,21 @@ una coppia senza alcun contributo valido blocca la matrice finale.
   solo dall'ordinamento dei ranghi, non dalla loss o dalla verifica
   delle preferenze. L'ordine totale è riproducibile anche nel fallback.
 
+- Pearson e coseno nel CSV: adottato il calcolo stabilizzato già
+  utilizzato dal calcolatore. La diagnostica delle correlazioni fra
+  colonne e Spearman (Pearson sui ranghi medi) usano lo stesso nucleo.
+  Non sono cambiate le regole sui mancanti né la normalizzazione
+  teorica delle dissimilarità.
+
 ## Limiti aperti (non corretti dal refactoring)
 
 - Le soglie assolute/relative di rango, inversione, Cholesky e
   correlazione sono differenti fra motori; la migrazione non
   stabilisce che siano tutte adeguate a qualsiasi scala.
-- Le varianti dirette di Pearson/coseno possono perdere stabilità
-  su vettori estremi o quasi costanti; il refactoring conserva
-  il comportamento esistente.
+- Le varianti sequenziali di Pearson/coseno del trainer possono
+  perdere stabilità su vettori estremi o quasi costanti; resta da
+  riesaminare la soglia di ammissibilità. La stabilità delle altre
+  operazioni di preprocessing non è garantita da questa correzione.
 - La soluzione numerica della loss e la ricerca discreta non
   costituiscono una certificazione dell'ottimo globale.
 
