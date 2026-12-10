@@ -294,6 +294,23 @@
     return vectors.map((_,i)=>scaled.map(c=>c[i]));
   }
 
+  function mixedBlockMatrix(vectors,components) {
+    if (!vectors.length || !components.length || vectors.some(v=>v.length!==components.length))
+      throw Error("Componenti del blocco misto non compatibili con i vettori.");
+    const matrices=components.map((c,j)=>{
+      const column=vectors.map(v=>[v[j]]);
+      if(c.type==="numeric")return normalizedMatrix(scaleVectors(column,c.scaling),"manhattan");
+      if(c.type==="categorical"){
+        if(Object.hasOwn(c,"categorySimilarities"))return categoryMatrix(column,c.categorySimilarities);
+        if(column.some(v=>typeof v[0]!=="string"))throw Error("La componente categoriale richiede stringhe.");
+        return normalizedMatrix(column,"matching");
+      }
+      throw Error("Tipo di componente del blocco non riconosciuto.");
+    });
+    if(matrices.some(m=>!m))throw Error("Dissimilarità di una componente del blocco non calcolabile.");
+    return vectors.map((_,i)=>vectors.map((__,j)=>matrices.reduce((s,m)=>s+m[i][j],0)/matrices.length));
+  }
+
   function train({rowIds,blocks,answers,gamma=.05,lambda=.01}) {
     if (!answers.length) throw new Error("Non ci sono scelte da utilizzare.");
     const indexById = new Map(rowIds.map((id,index) => [id,index]));
@@ -302,9 +319,16 @@
       throw new Error("Le scelte producono soltanto disuguaglianze contraddittorie.");
     const prepared = blocks.map(block => {
       const vectors = Object.hasOwn(block,"scaling") ? scaleVectors(block.vectors,block.scaling) : block.vectors;
-      const options = block.candidateMeasures.map(measure => ({
+      const measures = [...block.candidateMeasures];
+      if(Object.hasOwn(block,"productAbsence")){
+        if(vectors.some(v=>v.length!==1)||!["yes","no","unsure"].includes(block.productAbsence))
+          throw Error("Configurazione della quantità dei prodotti non valida.");
+        if(["yes","unsure"].includes(block.productAbsence)&&vectors.every(v=>v[0]>=0))
+          for(const m of ["canberra","braycurtis"])if(!measures.includes(m))measures.push(m);
+      }
+      const options = measures.map(measure => ({
         measure,
-        matrix:measure === "custom_category" ? categoryMatrix(vectors,block.categorySimilarities) : measure === "custom_block" ? block.precomputedMatrix : normalizedMatrix(vectors,measure)
+        matrix:measure === "custom_category" ? categoryMatrix(vectors,block.categorySimilarities) : measure === "custom_block" ? (Object.hasOwn(block,"components") ? mixedBlockMatrix(vectors,block.components) : block.precomputedMatrix) : normalizedMatrix(vectors,measure)
       })).filter(option => option.matrix);
       if (!options.length) throw new Error('Nessuna misura calcolabile per il blocco “' + block.label + '”.');
       return {...block,options};

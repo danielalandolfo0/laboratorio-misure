@@ -16,7 +16,7 @@ from metric_learning import (funzione_obiettivo, proiezione_simplesso,
                              apprendi_json, matrice_ranghi, _obiettivo, _sottogradiente,
                              cerca_configurazione, riscala_vettori, riscala_colonna,
                              parametri_riscalamento, statistiche_riscalamento,
-                             statistiche_riscalamento_json)
+                             statistiche_riscalamento_json, matrice_blocco_misto)
 
 # Espone le funzioni private soltanto nella VM di test, senza modificare
 # il codice di produzione o ricopiare le formule in JavaScript.
@@ -28,7 +28,7 @@ const anchor = 'window.LearningTrainer = Object.freeze({train,labels:LABELS,cons
 if (!source.includes(anchor)) throw new Error('Export JS non trovato');
 const context = {window:{}};
 vm.runInNewContext(source.replace(anchor,
-  'window.LearningTrainer = {projectSimplex,objective,optimizeWeights,normalizedMatrix,categoryMatrix,consistentConstraints,train,scaleVectors};'), context);
+  'window.LearningTrainer = {projectSimplex,objective,optimizeWeights,normalizedMatrix,categoryMatrix,consistentConstraints,train,scaleVectors,mixedBlockMatrix};'), context);
 const T=context.window.LearningTrainer;
 const casi=JSON.parse(fs.readFileSync(0,'utf8'));
 process.stdout.write(JSON.stringify(casi.map(([nome,args])=>T[nome](...args))));
@@ -364,6 +364,50 @@ class TestApprendimento(unittest.TestCase):
         self.assertEqual(r["risultato"]["b"]["sigma"],0)
         self.assertEqual(r["risultato"]["b"]["iqr"],0)
         self.assertFalse(json.loads(statistiche_riscalamento_json('{"a":[]}'))["ok"])
+
+    def test_blocchi_misti_prodotti(self):
+        vettori=[["A",10],["B",20],["A",30]]
+        componenti=[{"type":"categorical","categorySimilarities":[{"a":"A","b":"B","s":.75}]},
+                    {"type":"numeric","scaling":"minmax"}]
+        atteso=[[0,.375,.5],[.375,0,.375],[.5,.375,0]]
+        self.assertEqual(matrice_blocco_misto(vettori,componenti),atteso)
+        # Nessuna rinormalizzazione del blocco finale: il massimo vale .5.
+        for metodo in ("none","minmax","zscore","robust","maxabs"):
+            componenti[1]["scaling"]=metodo
+            for r,a in zip(matrice_blocco_misto(vettori,componenti),atteso):
+                self.assertVettore(r,a)
+        componenti[1]["scaling"]="minmax"
+        cfg={"rowIds":[1,2,3],"blocks":[{"id":"m","label":"Misto",
+             "vectors":vettori,"components":componenti,"candidateMeasures":["custom_block"]}],
+             "answers":[{"chosen":[1,2],"excluded":3}]}
+        legacy={**cfg,"blocks":[{"id":"m","label":"Misto","vectors":[[0]]*3,
+                    "candidateMeasures":["custom_block"],"precomputedMatrix":atteso}]}
+        self.assertEqual(apprendi(cfg),apprendi(legacy))
+        casi=[("mixedBlockMatrix",[vettori,componenti]),("train",[cfg])]
+        for metodo in ("minmax","zscore","robust","none","maxabs"):
+            for assenza in ("yes","no","unsure"):
+                c={"rowIds":[1,2,3],"blocks":[{"id":"n","label":"Prezzo",
+                   "vectors":[[10],[20],[30]],"scaling":metodo,
+                   "productAbsence":assenza,"candidateMeasures":["manhattan","euclidean"]}],
+                   "answers":[{"chosen":[1,2],"excluded":3}]}
+                py=apprendi(c)
+                scaled=riscala_vettori(c["blocks"][0]["vectors"],metodo)
+                measures=["manhattan","euclidean"]
+                if assenza!="no" and all(v[0]>=0 for v in scaled):measures+=["canberra","braycurtis"]
+                old={"id":"n","label":"Prezzo","vectors":scaled,"candidateMeasures":measures}
+                self.assertEqual(py,apprendi({**c,"blocks":[old]}))
+                casi.append(("train",[c]))
+        esito=subprocess.run(["node","-e",SCRIPT],cwd=ROOT,input=json.dumps(casi),
+             text=True,capture_output=True,check=True)
+        ris=json.loads(esito.stdout)
+        self.assertEqual(ris[0],atteso)
+        for (_,args),js in zip(casi[1:],ris[1:]):
+            py=apprendi(args[0])
+            self.assertEqual(py["rankMatrix"],js["rankMatrix"])
+            self.assertEqual(py["configurations"],js["configurations"])
+            self.assertEqual(py["blocks"][0]["measure"],js["blocks"][0]["measure"])
+            self.assertClose(py["objective"],js["objective"])
+        with self.assertRaises(ValueError):matrice_blocco_misto(vettori,componenti[:1])
 
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),

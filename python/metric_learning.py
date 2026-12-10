@@ -483,18 +483,62 @@ def riscala_vettori(vettori, metodo):
     return [list(riga) for riga in zip(*(riscala_colonna(list(c),metodo) for c in zip(*vettori)))]
 
 
+def matrice_blocco_misto(vettori, componenti):
+    """Media aritmetica delle dissimilarità per colonna nel dataset prodotti.
+
+    Colonne numeriche: scarto assoluto dopo riscalamento, normalizzato
+    per il massimo. Colonne categoriali: matching oppure 1-s(a,b).
+    Non si normalizza ulteriormente la media del blocco.
+    """
+    if not vettori or not componenti or any(len(v)!=len(componenti) for v in vettori):
+        raise ValueError("Componenti del blocco misto non compatibili con i vettori.")
+    matrici = []
+    for j, componente in enumerate(componenti):
+        colonna = [[v[j]] for v in vettori]
+        tipo = componente["type"]
+        if tipo == "numeric":
+            colonna = riscala_vettori(colonna,componente["scaling"])
+            D = matrice_normalizzata(colonna,"manhattan")
+        elif tipo == "categorical":
+            if "categorySimilarities" in componente:
+                D = matrice_categoriale(colonna,componente["categorySimilarities"])
+            else:
+                if any(not isinstance(v[0],str) for v in colonna):
+                    raise ValueError("La componente categoriale richiede stringhe.")
+                D = matrice_normalizzata(colonna,"matching")
+        else:
+            raise ValueError("Tipo di componente del blocco non riconosciuto.")
+        if D is None:
+            raise ValueError("Dissimilarità di una componente del blocco non calcolabile.")
+        matrici.append(D)
+    n = len(vettori)
+    return [[_somma(M[i][j] for M in matrici)/len(matrici)
+             for j in range(n)] for i in range(n)]
+
+
 def _prepara_blocchi(blocchi, n):
     gruppi = []
     for blocco in blocchi:
         vettori = blocco["vectors"]
         if "scaling" in blocco:
             vettori = riscala_vettori(vettori,blocco["scaling"])
+        misure = list(blocco["candidateMeasures"])
+        # Nei prodotti le misure di abbondanza sono offerte solo se
+        # lo zero è un'assenza possibile e i valori riscalati sono non negativi.
+        if "productAbsence" in blocco:
+            if any(len(v)!=1 for v in vettori) or blocco["productAbsence"] not in ("yes","no","unsure"):
+                raise ValueError("Configurazione della quantità dei prodotti non valida.")
+            if blocco["productAbsence"] in ("yes","unsure") and all(v[0]>=0 for v in vettori):
+                for misura in ("canberra","braycurtis"):
+                    if misura not in misure:
+                        misure.append(misura)
         opzioni = []
-        for misura in blocco["candidateMeasures"]:
+        for misura in misure:
             if misura == "custom_category":
                 matrice = matrice_categoriale(vettori, blocco.get("categorySimilarities"))
             elif misura == "custom_block":
-                matrice = blocco.get("precomputedMatrix")
+                matrice = (matrice_blocco_misto(vettori,blocco["components"])
+                           if "components" in blocco else blocco.get("precomputedMatrix"))
             else:
                 matrice = matrice_normalizzata(vettori, misura)
             if matrice is None:
