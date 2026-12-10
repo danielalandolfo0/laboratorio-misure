@@ -54,7 +54,11 @@ const {chromium} = require("playwright");
     }
     assert.ok(answered>=4);
     await page.locator("#papila-start").click();
-    await page.evaluate(()=>{window.LearningTrainer={train(){throw Error("Fallback JS inatteso");}};});
+    await page.evaluate(()=>{
+      const py=window.LearningPython;
+      window.LearningTrainer={train(){throw Error("Fallback JS inatteso");}};
+      window.LearningPython={...py,train(c){window.__papilaTraining=JSON.parse(JSON.stringify(c));return py.train(c);}};
+    });
     const config=await page.evaluate(() => JSON.parse(sessionStorage.getItem("laboratorio-misure:papila-config:v1")));
     const candidates=new Set(config.blocks.flatMap(block=>block.candidateMeasures));
     for (const measure of ["minkowski","mahalanobis","canberra","braycurtis","hellinger","jensen_shannon","aitchison","cosine","pointwise","dtw","lcss"])
@@ -71,6 +75,9 @@ const {chromium} = require("playwright");
     assert.equal(await page.locator("#papila-completion").isVisible(),true);
     await page.locator("#papila-ranking").waitFor({state:"visible"});
     assert.equal(await page.locator("#papila-result").getAttribute("data-motore"),"python");
+    const raw=await page.evaluate(()=>window.__papilaTraining);
+    assert.ok(raw.blocks.every(b=>["none","minmax","zscore","robust","maxabs"].includes(b.scaling)));
+    assert.ok(raw.blocks.some(b=>b.scaling!=="none" && b.vectors.some(r=>r.some(v=>v>1))));
     const profilo=await page.evaluate(()=>window.LearningPython.ultimoProfilo());
     assert.ok(profilo && profilo.istanze>=3 && profilo.matrici_candidate>=4);
     assert.ok(profilo.totale_ms>=0 && profilo.attesa_motore_ms>=0);
