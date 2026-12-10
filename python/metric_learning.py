@@ -6,6 +6,7 @@ algoritmo con js/metric-learning.js. Non contiene logica di interfaccia.
 import math
 from time import perf_counter
 from collections.abc import Sequence
+from matematica_base import quantile_lineare, media_dev_std
 
 GAMMA = 0.05
 LAMBDA = 0.01
@@ -415,13 +416,6 @@ TOLLERANZA = 1e-12
 SOGLIA_CONFIGURAZIONI = 256
 
 
-def quantile_lineare(ordinati, p):
-    """Quantile interpolato alla posizione (n-1)p (dati ordinati)."""
-    posizione = (len(ordinati)-1)*p
-    i, j = math.floor(posizione), math.ceil(posizione)
-    return ordinati[i] + (ordinati[j]-ordinati[i])*(posizione-i)
-
-
 def parametri_riscalamento(valori, metodo):
     """Restituisce centro e divisore del riscalamento dei dataset demo.
 
@@ -433,8 +427,7 @@ def parametri_riscalamento(valori, metodo):
     if metodo == "none":
         return 0.0, 1.0
     if metodo == "zscore":
-        media = _somma(valori)/len(valori)
-        return media, math.sqrt(_somma((v-media)**2 for v in valori)/len(valori))
+        return media_dev_std(valori, somma=_somma)
     if metodo == "maxabs":
         return 0.0, max(map(abs,valori))
     if metodo == "minmax":

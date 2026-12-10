@@ -13,6 +13,7 @@ import math
 import re
 import sys
 from typing import Any
+from matematica_base import quantile_lineare as quantile, media_dev_std, ranghi_medi as _ranghi_medi
 
 
 MANCANTI = {"", "na", "n/a", "null", "?"}
@@ -315,22 +316,9 @@ def leggi_numero(valore: Any, separatore: str = ",") -> float | None | object:
     return INVALIDO
 
 
-def quantile(ordinati: list[float], probabilita: float) -> float | None:
-    if not ordinati:
-        return None
-    posizione = (len(ordinati) - 1) * probabilita
-    sotto = math.floor(posizione)
-    sopra = math.ceil(posizione)
-    if sotto == sopra:
-        return ordinati[sotto]
-    return ordinati[sotto] + (ordinati[sopra] - ordinati[sotto]) * (posizione - sotto)
-
-
 def statistiche(valori: list[float]) -> dict[str, float | int]:
     ordinati = sorted(valori)
-    media = sum(valori) / len(valori)
-    varianza = sum((valore - media) ** 2 for valore in valori) / len(valori)
-    deviazione = math.sqrt(varianza)
+    media, deviazione = media_dev_std(valori)
     mediana = quantile(ordinati, 0.5)
     q1 = quantile(ordinati, 0.25)
     q3 = quantile(ordinati, 0.75)
@@ -5500,21 +5488,6 @@ def calcola_matrice_numerica(
         "limiteAggregazione": _limite_teorico_percorso(percorso),
         "csv": crea_csv(["Riga", *etichette], righe_csv), "nota": nota,
     }
-
-
-def _ranghi_medi(valori: list[float]) -> list[float]:
-    ordinati = sorted(range(len(valori)), key=lambda indice: valori[indice])
-    ranghi = [0.0] * len(valori)
-    posizione = 0
-    while posizione < len(ordinati):
-        fine = posizione + 1
-        while fine < len(ordinati) and valori[ordinati[fine]] == valori[ordinati[posizione]]:
-            fine += 1
-        rango = (posizione + 1 + fine) / 2
-        for indice in ordinati[posizione:fine]:
-            ranghi[indice] = rango
-        posizione = fine
-    return ranghi
 
 
 def _correlazione_pearson(x: list[float], y: list[float]) -> float | None:
