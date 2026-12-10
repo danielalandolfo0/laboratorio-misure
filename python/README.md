@@ -87,8 +87,9 @@ implicano la disuguaglianza triangolare.
 - **Covarianza:** il CSV usa la dispersione centrata divisa per n-1,
   il trainer per n. I test numerici di rango non sono prove esatte
   di invertibilità. Il calcolatore riceve S dall'utente; CSV e
-  calcolatore possono risolvere Lz=x-y con S=LL^T. Il trainer usa
-  una forma quadratica con inversa. Ridge e pseudoinversa nel CSV
+  calcolatore possono risolvere Lz=x-y con S=LL^T. Anche il trainer
+  usa Cholesky, su una covarianza equilibrata per colonna.
+  Ridge e pseudoinversa nel CSV
   sono varianti esplicite, non correzioni automatiche.
 
 ## Apprendimento: ordine di lettura
@@ -171,6 +172,16 @@ una coppia senza alcun contributo valido blocca la matrice finale.
   Sono esclusi solo i vettori nulli (coseno) o costanti (Pearson)
   per questi coefficienti su dati finiti; il filtro preliminare
   e la verifica dopo riscalamento restano distinti.
+
+- Mahalanobis del trainer: traslazione e riscalamento interno
+  invertibile per colonna, seguiti dalla fattorizzazione Cholesky
+  della covarianza con divisore n. Il filtro preliminare e il
+  calcolo condividono la soglia 1e-10 moltiplicata per il massimo
+  valore assoluto della covarianza equilibrata. Si calcola la
+  norma della soluzione triangolare, senza invertire S. Il
+  riscalamento interno preserva la distanza in aritmetica esatta;
+  non modifica le altre misure del blocco. Non si introduce ridge
+  né pseudoinversa. La soglia è numerica, non un test esatto di rango.
 
 ## Limiti aperti (non corretti dal refactoring)
 

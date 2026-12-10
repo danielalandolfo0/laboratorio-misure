@@ -667,11 +667,8 @@ class TestApprendimento(unittest.TestCase):
         B = base.gauss_jordan(A,1e-12)
         self.assertEqual(B,[[-1.5,1.],[.5,0.]])
         self.assertEqual(csv._inversa_gauss_jordan(A),B)
-        self.assertEqual(demo._inversa(A),B)
         self.assertIsNone(base.gauss_jordan([[1.,2.],[2.,4.]],1e-12))
         self.assertIsNone(base.gauss_jordan([[1e-10]],1e-10))
-        self.assertEqual(demo._inversa([[1e-10]]),[[1e10]])
-        self.assertIsNone(demo._inversa([[1e-11]]))
         self.assertEqual(csv._inversa_gauss_jordan([[1e-11]]),[[1/1e-11]])
         self.assertIsNone(csv._inversa_gauss_jordan([]))
 
@@ -782,6 +779,41 @@ process.stdout.write(JSON.stringify(sandbox.window.rankRows(ids,(i,j)=>D[i][j]))
             self.assertIsNotNone(js)
             for a,b in zip(D,js):
                 self.assertVettore(a,b)
+
+    def test_mahalanobis_indipendente_dalle_unita(self):
+        import metric_learning as demo
+        base = [[-1.,-1.],[-1.,1.],[1.,-1.],[1.,1.]]
+        atteso = demo.matrice_normalizzata(base,"mahalanobis")
+        self.assertAlmostEqual(atteso[0][1],1/math.sqrt(2))
+        self.assertEqual(atteso[0][3],1.)
+        casi = []
+        for sx,sy in ((1.,1.),(1e-200,1e-200),(1e200,1e-200),
+                      (5e-324,1e308),(1e308,1e308)):
+            v = [[sx*x,sy*y] for x,y in base]
+            self.assertTrue(demo.rango_dispersione_pieno(v))
+            self.assertIn("mahalanobis",demo.filtra_misure_demo(v,["mahalanobis"],2))
+            D = demo.matrice_normalizzata(v,"mahalanobis")
+            self.assertIsNotNone(D)
+            for a,b in zip(D,atteso):
+                self.assertVettore(a,b)
+            casi.append(("normalizedMatrix",[v,"mahalanobis"]))
+        for v in ([[0.,0.],[1.,1.],[2.,2.]],
+                  [[0.,1.],[1.,1.],[2.,1.]],
+                  [[0.,0.],[1.,1.],[2.,2.+1e-12]],
+                  [[0.,0.],[1.,1.]]):
+            self.assertFalse(demo.rango_dispersione_pieno(v))
+            self.assertIsNone(demo.matrice_normalizzata(v,"mahalanobis"))
+            casi.append(("normalizedMatrix",[v,"mahalanobis"]))
+        esito=subprocess.run(["node","-e",SCRIPT],cwd=ROOT,input=json.dumps(casi),
+                             text=True,capture_output=True,check=True)
+        for (_,args), js in zip(casi,json.loads(esito.stdout)):
+            D=demo.matrice_normalizzata(*args)
+            if D is None:
+                self.assertIsNone(js)
+            else:
+                self.assertIsNotNone(js)
+                for a,b in zip(D,js):
+                    self.assertVettore(a,b)
 
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),

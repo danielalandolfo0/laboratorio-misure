@@ -10,7 +10,8 @@ from matematica_base import (quantile_lineare, media_dev_std,
                              coseno_sequenziale, pearson_sequenziale,
                              hellinger_demo, jensen_shannon_separata, clr,
                              lunghezza_lcss, dtw_costo_totale as distanza_dtw,
-                             dispersione_centrata, gauss_jordan)
+                             dispersione_centrata, gauss_jordan, fattore_cholesky,
+                             risolvi_triangolare_inferiore)
 
 GAMMA = 0.05
 LAMBDA = 0.01
@@ -182,18 +183,58 @@ def ottimizza_pesi(deltas: Sequence[Sequence[float]], dimensione: int,
 
 # Matrici candidate dell'apprendimento. Le convenzioni qui sono quelle
 # del trainer JS, non necessariamente quelle del calcolatore elementare.
-def _inversa(matrice):
-    """Gauss-Jordan con pivot parziale e soglia assoluta 1e-10."""
-    return gauss_jordan(matrice, 1e-10, inclusiva=False, converti_float=False)
+def _prepara_mahalanobis(vettori):
+    """Equilibra le colonne e fattorizza la covarianza empirica /n.
+
+    La trasformazione affine invertibile per colonna non cambia la
+    distanza di Mahalanobis. Il test numerico usa la stessa soglia
+    relativa sui pivot di Cholesky sia prima sia dopo il riscalamento
+    scelto dall'utente. Non introduce ridge o pseudoinversa.
+    """
+    if not vettori or len(vettori) <= len(vettori[0]) or not vettori[0]:
+        return None
+    parametri = []
+    for colonna in zip(*vettori):
+        pre = 1.0
+        origine = colonna[0]
+        scarti = [v - origine for v in colonna]
+        if any(not math.isfinite(v) for v in scarti):
+            pre = max(map(abs, colonna))
+            origine = origine / pre
+            scarti = [v / pre - origine for v in colonna]
+        scala = max(map(abs, scarti))
+        if not scala:
+            return None
+        parametri.append((pre, origine, scala))
+
+    def trasforma(v):
+        return [(x / pre - origine) / scala
+                for x, (pre, origine, scala) in zip(v, parametri)]
+
+    cov = dispersione_centrata([trasforma(v) for v in vettori],
+                              len(vettori), _somma)
+    soglia = 1e-10 * max(abs(v) for r in cov for v in r)
+    L = fattore_cholesky(cov, soglia, sequenziale=True)
+    return (trasforma, L, cov, parametri, soglia) if L is not None else None
 
 
 def inversa_covarianza(vettori):
-    """Covarianza empirica con divisore n (non n-1), come nel trainer."""
-    n, p = len(vettori), len(vettori[0])
-    if n <= p:
+    """Inversa nelle unità originali, se rappresentabile.
+
+    Il calcolo delle distanze non materializza questa inversa: usa
+    la covarianza equilibrata e la sostituzione in avanti.
+    """
+    preparata = _prepara_mahalanobis(vettori)
+    if preparata is None:
         return None
-    cov = dispersione_centrata(vettori, n, _somma)
-    return _inversa(cov)
+    _, _, cov, parametri, soglia = preparata
+    inversa = gauss_jordan(cov, soglia)
+    if inversa is None:
+        return None
+    risultato = [[((v / parametri[i][2]) / parametri[j][2])
+                  / parametri[i][0] / parametri[j][0]
+                  for j, v in enumerate(r)] for i, r in enumerate(inversa)]
+    return risultato if all(math.isfinite(v) for r in risultato for v in r) else None
 
 
 def _chiusura(v):
@@ -226,13 +267,15 @@ def _uguali(a, b):
 def funzione_dissimilarita(misura, vettori):
     """Costruisce la dissimilarità sul blocco, o None se non calcolabile.
 
-    Per Mahalanobis l'inversa è stimata una sola volta sull'intero blocco.
+    Per Mahalanobis la covarianza equilibrata è fattorizzata una sola volta.
     Le convenzioni sui vettori nulli sono mantenute; per coseno e
     correlazione le soglie scelgono la strategia numerica, non il dominio.
     """
-    inversa = inversa_covarianza(vettori) if misura == "mahalanobis" else None
-    if misura == "mahalanobis" and inversa is None:
-        return None
+    preparata = _prepara_mahalanobis(vettori) if misura == "mahalanobis" else None
+    if misura == "mahalanobis":
+        if preparata is None:
+            return None
+        trasforma, L, _, _, _ = preparata
 
     def distanza(a, b):
         if misura in ("matching", "exact", "hamming"):
@@ -242,9 +285,9 @@ def funzione_dissimilarita(misura, vettori):
             intersezione = sum(bool(x and y) for x, y in zip(a, b))
             return 1 - intersezione / unione if unione else 0
         if misura == "mahalanobis":
-            diff = [x - y for x, y in zip(a, b)]
-            trasformato = [_prodotto_scalare(r, diff) for r in inversa]
-            return math.sqrt(max(0, _prodotto_scalare(diff, trasformato)))
+            diff = [x - y for x, y in zip(trasforma(a), trasforma(b))]
+            z = risolvi_triangolare_inferiore(L, diff, sequenziale=True)
+            return math.sqrt(_prodotto_scalare(z, z))
         if misura in ("manhattan", "euclidean", "pointwise", "chebyshev", "minkowski"):
             scarti = [abs(x-y) for x, y in zip(a,b)]
             if misura == "manhattan":
@@ -473,32 +516,8 @@ def matrice_blocco_misto(vettori, componenti):
 
 
 def rango_dispersione_pieno(vettori):
-    """Test numerico sul rango della matrice di dispersione centrata.
-
-    Mantiene la soglia assoluta 1e-8 e l'eliminazione con pivot
-    della precedente interfaccia. Non è un test esatto di invertibilità.
-    """
-    if not vettori:
-        return False
-    n, p = len(vettori), len(vettori[0])
-    if n <= p or not p:
-        return False
-    A = dispersione_centrata(vettori, somma=_somma)
-    rango = 0
-    for j in range(p):
-        pivot = max(range(rango,p),key=lambda i: abs(A[i][j]))
-        if abs(A[pivot][j]) < 1e-8:
-            continue
-        A[rango],A[pivot] = A[pivot],A[rango]
-        valore = A[rango][j]
-        for k in range(j,p):
-            A[rango][k] /= valore
-        for i in range(rango+1,p):
-            fattore = A[i][j]
-            for k in range(j,p):
-                A[i][k] -= fattore*A[rango][k]
-        rango += 1
-    return rango == p
+    """Ammissibilità numerica: stesso test di Mahalanobis del trainer."""
+    return _prepara_mahalanobis(vettori) is not None
 
 
 def filtra_misure_demo(vettori, misure, dimensione, binario=False):
