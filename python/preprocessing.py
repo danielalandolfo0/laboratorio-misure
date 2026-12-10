@@ -21,7 +21,8 @@ from matematica_base import (quantile_lineare as quantile, media_dev_std, ranghi
                              hellinger_csv, jensen_shannon_intercalata,
                              lunghezza_lcss, dtw_costo_medio,
                              dispersione_centrata, gauss_jordan,
-                             fattore_cholesky, risolvi_triangolare_inferiore)
+                             fattore_cholesky, risolvi_triangolare_inferiore,
+                             conteggi_coppie_binarie, dissimilarita_binaria_da_conteggi)
 
 
 MANCANTI = {"", "na", "n/a", "null", "?"}
@@ -3525,24 +3526,16 @@ def _distanza_vettori_binari(
     comuni = [(a, b) for a, b in zip(x, y) if a is not None and b is not None]
     if not comuni:
         return None
-    n11 = sum(a == 1 and b == 1 for a, b in comuni)
-    n00 = sum(a == 0 and b == 0 for a, b in comuni)
-    m = len(comuni) - n11 - n00
-    if id_misura == "hamming":
-        return m / len(comuni)
-    if id_misura == "rogers_tanimoto":
-        return 2 * m / (n11 + n00 + 2 * m)
-    if id_misura == "jaccard":
-        return 0.0 if n11 + m == 0 else m / (n11 + m)
-    if id_misura == "dice":
-        if 2 * n11 + m == 0:
-            if consenti_indefiniti:
-                return None
+    if id_misura in {"hamming", "rogers_tanimoto", "jaccard", "dice"}:
+        valore = dissimilarita_binaria_da_conteggi(
+            id_misura, conteggi_coppie_binarie(comuni)
+        )
+        if id_misura == "dice" and valore is None and not consenti_indefiniti:
             raise ValueError(
                 "Dice non è definita tra due vettori con sole assenze comuni: "
                 "scegli Jaccard oppure Rogers–Tanimoto."
             )
-        return m / (2 * n11 + m)
+        return float(valore) if id_misura == "jaccard" and valore == 0 else valore
     raise ValueError(f"Misura binaria non riconosciuta: {id_misura}.")
 
 

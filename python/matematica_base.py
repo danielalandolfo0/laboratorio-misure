@@ -446,3 +446,44 @@ def risolvi_triangolare_inferiore(L, differenze, *, sequenziale=False):
         residuo = residuo_prodotti(valore, L[i], z, i, sequenziale=sequenziale)
         z.append(residuo / L[i][i])
     return z
+
+
+def conteggi_coppie_binarie(coppie):
+    """Conteggi delle quattro configurazioni su coppie 0/1 già validate."""
+    conteggi = {"n11": 0, "n10": 0, "n01": 0, "n00": 0}
+    for a, b in coppie:
+        conteggi[f"n{int(a)}{int(b)}"] += 1
+    return conteggi
+
+
+def dissimilarita_binaria_da_conteggi(tipo, c):
+    """Coefficienti binari non pesati su almeno una coppia osservata.
+
+    None per Dice/Ochiai con denominatore nullo. Jaccard e Sokal-Sneath
+    asimmetrica valgono zero per due vettori nulli.
+    """
+    n11, n10, n01, n00 = (c[k] for k in ("n11", "n10", "n01", "n00"))
+    m = n10 + n01
+    a = n11 + n00
+    p = a + m
+    if not p:
+        return None
+    if tipo == "hamming":
+        return m / p
+    if tipo == "rogers_tanimoto":
+        return 2 * m / (a + 2 * m)
+    if tipo == "sokal_sneath_sym":
+        return m / (2 * a + m)
+    if tipo == "jaccard":
+        return m / (n11 + m) if n11 + m else 0
+    if tipo == "sokal_sneath_asym":
+        return 2 * m / (n11 + 2 * m) if n11 + 2 * m else 0
+    if tipo == "dice":
+        denominatore = 2 * n11 + m
+        return m / denominatore if denominatore else None
+    if tipo == "ochiai":
+        px, py = n11 + n10, n11 + n01
+        return 1 - n11 / math.sqrt(px * py) if px and py else None
+    if tipo == "russell_rao":
+        return 1 - n11 / p
+    raise ValueError("Misura binaria non riconosciuta.")

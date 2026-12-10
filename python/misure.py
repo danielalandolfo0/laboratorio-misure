@@ -11,7 +11,8 @@ from matematica_base import (ranghi_medi, norma_pesata_logaritmica as _norma_pes
                              discordanza_simboli, levenshtein, damerau_levenshtein,
                              kendall_conteggi, kendall_da_conteggi,
                              coseno_stabile as _coseno_stabile, coefficiente_pearson,
-                             fattore_cholesky, risolvi_triangolare_inferiore)
+                             fattore_cholesky, risolvi_triangolare_inferiore,
+                             conteggi_coppie_binarie, dissimilarita_binaria_da_conteggi)
 
 
 def _numero_finito(valore):
@@ -39,10 +40,7 @@ def conteggi_binari(x: Sequence, y: Sequence) -> dict[str, int]:
         raise ValueError(
             "Per le misure binarie ogni coordinata deve essere uguale a 0 oppure 1."
         )
-    conteggi = {"n11": 0, "n10": 0, "n01": 0, "n00": 0}
-    for a, b in zip(x, y):
-        conteggi[f"n{int(a)}{int(b)}"] += 1
-    return conteggi
+    return conteggi_coppie_binarie(zip(x, y))
 
 
 def calcola_binaria(tipo: str, x: Sequence, y: Sequence,
@@ -58,9 +56,6 @@ def calcola_binaria(tipo: str, x: Sequence, y: Sequence,
     c = conteggi_binari(x, y)
     n11, n10, n01, n00 = (c[k] for k in ("n11", "n10", "n01", "n00"))
     m = n10 + n01
-    a = n11 + n00
-    p = len(x)
-
     def non_definita(messaggio):
         return {
             "definita": False, "valore": None, "distanza": None,
@@ -78,32 +73,14 @@ def calcola_binaria(tipo: str, x: Sequence, y: Sequence,
                 "La similarità pesata non è definita perché il denominatore è nullo."
             )
         valore = numeratore / denominatore
-    elif tipo == "hamming":
-        valore = m / p
-    elif tipo == "rogers_tanimoto":
-        valore = 2 * m / (a + 2 * m)
-    elif tipo == "sokal_sneath_sym":
-        valore = m / (2 * a + m)
-    elif tipo == "jaccard":
-        valore = m / (n11 + m) if n11 + m else 0
-    elif tipo == "sokal_sneath_asym":
-        valore = 2 * m / (n11 + 2 * m) if n11 + 2 * m else 0
-    elif tipo == "dice":
-        denominatore = 2 * n11 + m
-        if denominatore == 0:
+    else:
+        valore = dissimilarita_binaria_da_conteggi(tipo, c)
+        if valore is None and tipo == "dice":
             return non_definita("Dice non è definita per due vettori entrambi nulli.")
-        valore = m / denominatore
-    elif tipo == "ochiai":
-        px, py = n11 + n10, n11 + n01
-        if px == 0 or py == 0:
+        if valore is None and tipo == "ochiai":
             return non_definita(
                 "Ochiai non è definita se almeno uno dei due vettori è nullo."
             )
-        valore = 1 - n11 / math.sqrt(px * py)
-    elif tipo == "russell_rao":
-        valore = 1 - n11 / p
-    else:
-        raise ValueError("Misura binaria non riconosciuta.")
 
     return {"definita": True, "valore": valore, "distanza": valore, "conteggi": c}
 

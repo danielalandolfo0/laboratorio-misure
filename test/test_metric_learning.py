@@ -654,6 +654,31 @@ class TestApprendimento(unittest.TestCase):
                                                sequenziale=True),-1.)
         self.assertEqual(base.residuo_prodotti(1e16,[1e16,1.],[1.,1.],2),0.)
 
+    def test_binari_condivisi(self):
+        import matematica_base as base
+        import preprocessing as csv
+        import misure as calc
+        from itertools import product
+        vettori = list(product((0,1), repeat=3))
+        for x in vettori:
+            for y in vettori:
+                c = base.conteggi_coppie_binarie(zip(x,y))
+                self.assertEqual(calc.conteggi_binari(x,y),c)
+                self.assertEqual(sum(c.values()),3)
+                for tipo in ("hamming","rogers_tanimoto","jaccard","dice",
+                             "ochiai","sokal_sneath_sym","sokal_sneath_asym","russell_rao"):
+                    v = base.dissimilarita_binaria_da_conteggi(tipo,c)
+                    self.assertEqual(calc.calcola_binaria(tipo,x,y)["valore"],v)
+                    if tipo in ("hamming","rogers_tanimoto","jaccard","dice"):
+                        self.assertEqual(csv._distanza_vettori_binari(
+                            x,y,tipo,consenti_indefiniti=True),v)
+        self.assertIsNone(csv._distanza_vettori_binari([None,1],[0,None],"hamming"))
+        self.assertEqual(csv._distanza_vettori_binari([None,1,0],[1,0,0],"hamming"),.5)
+        self.assertEqual(csv._distanza_vettori_binari([0,None],[0,1],"jaccard"),0.)
+        with self.assertRaises(ValueError):
+            csv._distanza_vettori_binari([0,None],[0,1],"dice")
+        self.assertIsNone(calc.calcola_binaria("dice",[0],[0])["valore"])
+
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),
                      ([[1]],1,-1,.01), ([[1]],1,.05,-1)):
