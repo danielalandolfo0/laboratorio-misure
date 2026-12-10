@@ -2,6 +2,11 @@
 
 Applicazione didattica per calcolare, confrontare e visualizzare distanze e dissimilarità.
 
+
+## Guida all'apparato matematico Python
+
+Per la revisione delle formule, delle funzioni, delle convenzioni numeriche e dei limiti aperti, consultare la [guida al codice matematico](python/README.md).
+
 ## Criterio di priorità per lo sviluppo
 
 Gli interventi vengono ordinati per **rischio per la correttezza**,
