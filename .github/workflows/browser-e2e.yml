@@ -33,6 +33,8 @@ jobs:
         run: node test/test-browser-correlazioni.cjs
       - name: Verifica misure tra stringhe Python in Chromium
         run: node test/test-browser-stringhe.cjs
+      - name: Verifica percorso completo Linnerud con motore Python
+        run: node test/test-browser-linnerud-python.cjs
       - name: Verifica PAPILA e Linnerud in Chromium
         run: node test/test-browser-papila.cjs
       - name: Esegui le interazioni generali in Chromium
