@@ -20,7 +20,8 @@ from matematica_base import (quantile_lineare as quantile, media_dev_std, ranghi
                              coseno_diretto, pearson_diretto as _correlazione_pearson,
                              hellinger_csv, jensen_shannon_intercalata,
                              lunghezza_lcss, dtw_costo_medio,
-                             dispersione_centrata, gauss_jordan)
+                             dispersione_centrata, gauss_jordan,
+                             fattore_cholesky, risolvi_triangolare_inferiore)
 
 
 MANCANTI = {"", "na", "n/a", "null", "?"}
@@ -5005,17 +5006,10 @@ def _cholesky(matrice: list[list[float]]) -> list[list[float]]:
     p = len(matrice)
     scala = max((abs(v) for riga in matrice for v in riga), default=1.0)
     tolleranza = scala * 1e-12
-    l = [[0.0] * p for _ in range(p)]
-    for i in range(p):
-        for j in range(i + 1):
-            somma = matrice[i][j] - sum(l[i][k] * l[j][k] for k in range(j))
-            if i == j:
-                if somma <= tolleranza:
-                    raise ValueError("La matrice di covarianza non è definita positiva.")
-                l[i][j] = math.sqrt(somma)
-            else:
-                l[i][j] = somma / l[j][j]
-    return l
+    L = fattore_cholesky(matrice, tolleranza)
+    if L is None:
+        raise ValueError("La matrice di covarianza non è definita positiva.")
+    return L
 
 
 def _covarianza(
@@ -5305,10 +5299,7 @@ def _distanza_numerica(
         if cholesky_covarianza is None:
             raise ValueError("La covarianza necessaria per Mahalanobis non è disponibile.")
         differenze = [a - b for a, b in zip(x, y)]
-        z: list[float] = []
-        for i, differenza in enumerate(differenze):
-            residuo = differenza - sum(cholesky_covarianza[i][k] * z[k] for k in range(i))
-            z.append(residuo / cholesky_covarianza[i][i])
+        z = risolvi_triangolare_inferiore(cholesky_covarianza, differenze)
         return math.sqrt(sum(valore**2 for valore in z))
     if id_misura == "canberra":
         return math.fsum(contributi_canberra(x,y))
