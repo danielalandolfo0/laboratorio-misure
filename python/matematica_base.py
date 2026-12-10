@@ -227,20 +227,6 @@ def centra_diretto(vettore, somma=sum):
     return [v - media for v in vettore]
 
 
-def coseno_diretto(x, y):
-    """Calcolo CSV: norme separate e somma nativa, senza soglia."""
-    norma_x = math.sqrt(sum(v**2 for v in x))
-    norma_y = math.sqrt(sum(v**2 for v in y))
-    if norma_x == 0 or norma_y == 0:
-        return None
-    valore = sum(a * b for a, b in zip(x, y)) / (norma_x * norma_y)
-    return max(-1.0, min(1.0, valore))
-
-
-def pearson_diretto(x, y):
-    return coseno_diretto(centra_diretto(x), centra_diretto(y))
-
-
 def coseno_sequenziale(x, y, prodotto_scalare, soglia=1e-12):
     """Calcolo demo: radice del prodotto, soglia sul denominatore.
 
