@@ -81,17 +81,6 @@
     }).join("");
   }
 
-  function values(feature){return ROWS.map(r=>Number(r[feature.key]));}
-  function quantile(xs,p){const s=[...xs].sort((a,b)=>a-b),k=(s.length-1)*p,lo=Math.floor(k),hi=Math.ceil(k);return s[lo]+(s[hi]-s[lo])*(k-lo);}
-  function scaled(feature,method){
-    const xs=values(feature);
-    if(method==="zscore"){const m=xs.reduce((a,b)=>a+b,0)/xs.length,sd=Math.sqrt(xs.reduce((q,x)=>q+(x-m)**2,0)/xs.length);return xs.map(x=>sd?(x-m)/sd:0);}
-    if(method==="robust"){const m=quantile(xs,.5),span=quantile(xs,.75)-quantile(xs,.25);return xs.map(x=>span?(x-m)/span:0);}
-    if(method==="maxabs"){const m=Math.max(...xs.map(Math.abs));return xs.map(x=>m?x/m:0);}
-    if(method==="minmax"){const lo=Math.min(...xs),span=Math.max(...xs)-lo;return xs.map(x=>span?(x-lo)/span:0);}
-    return xs;
-  }
-
   $("block-body").onchange=event=>{
     const select=event.target.closest(".group-assignment");if(!select)return;
     state.assignments[select.dataset.feature]=select.value;
@@ -156,45 +145,25 @@
     if(state.meaningQueue[state.meaningIndex])showStage("meaning-stage");
   };
 
-  function emptyMatrix(){return ROWS.map(()=>ROWS.map(()=>0));}
-  function categoricalMatrix(feature,decision){
-    const m=emptyMatrix();
-    let lookup=null;
-    if(decision.mode==="custom"){
-      lookup=new Map();
-      decision.similarities.forEach(({a,b,s})=>{lookup.set(a+"\u0000"+b,1-s);lookup.set(b+"\u0000"+a,1-s);});
-    }
-    for(let i=0;i<ROWS.length;i++)for(let j=i+1;j<ROWS.length;j++){
-      const a=String(ROWS[i][feature.key]),b=String(ROWS[j][feature.key]);
-      const d=a===b?0:decision.mode==="custom"?lookup.get(a+"\u0000"+b):1;
-      m[i][j]=m[j][i]=d;
-    }
-    return m;
-  }
-  function numericMatrix(feature,method){
-    const xs=scaled(feature,method),m=emptyMatrix();let max=0;
-    for(let i=0;i<xs.length;i++)for(let j=i+1;j<xs.length;j++){const d=Math.abs(xs[i]-xs[j]);m[i][j]=m[j][i]=d;max=Math.max(max,d);}
-    if(max>0)for(let i=0;i<m.length;i++)for(let j=0;j<m.length;j++)m[i][j]/=max;
-    return m;
-  }
-  function meanMatrices(matrices){
-    return ROWS.map((_,i)=>ROWS.map((__,j)=>matrices.reduce((s,m)=>s+m[i][j],0)/matrices.length));
-  }
-
+  // Solo descrittori e dati grezzi: tutte le matrici sono costruite dal motore.
   function buildTrainingBlocks(){
     return activeGroups().map(group=>{
+      const scaling=state.scaling[group.key]||"minmax";
       if(group.features.length===1){
         const f=group.features[0],decision=state.decisions[f.key];
         if(f.type==="categorical"){
           return {id:group.key,label:group.label,candidateMeasures:[decision.mode==="custom"?"custom_category":"matching"],vectors:ROWS.map(r=>[String(r[f.key])]),...(decision.mode==="custom"?{categorySimilarities:decision.similarities}:{})};
         }
-        const xs=scaled(f,state.scaling[group.key]||"minmax");
-        let measures=["manhattan","euclidean"];
-        if((decision.absence==="yes"||decision.absence==="unsure")&&xs.every(v=>v>=0))measures.push("canberra","braycurtis");
-        return {id:group.key,label:group.label,candidateMeasures:[...new Set(measures)],vectors:xs.map(v=>[v])};
+        return {id:group.key,label:group.label,candidateMeasures:["manhattan","euclidean"],
+          scaling,productAbsence:decision.absence,vectors:ROWS.map(r=>[Number(r[f.key])])};
       }
-      const matrices=group.features.map(f=>f.type==="categorical"?categoricalMatrix(f,state.decisions[f.key]):numericMatrix(f,state.scaling[group.key]||"minmax"));
-      return {id:group.key,label:group.label,candidateMeasures:["custom_block"],vectors:ROWS.map(()=>[0]),precomputedMatrix:meanMatrices(matrices)};
+      const components=group.features.map(f=>{
+        const decision=state.decisions[f.key];
+        return f.type==="numeric"?{type:"numeric",scaling}:
+          {type:"categorical",...(decision.mode==="custom"?{categorySimilarities:decision.similarities}:{})};
+      });
+      return {id:group.key,label:group.label,candidateMeasures:["custom_block"],components,
+        vectors:ROWS.map(r=>group.features.map(f=>f.type==="numeric"?Number(r[f.key]):String(r[f.key])))};
     });
   }
 

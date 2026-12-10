@@ -7,7 +7,7 @@
     const t0 = performance.now();
     if (typeof loadPyodide !== "function") throw Error("Python non disponibile.");
     const runtime = await loadPyodide({indexURL:"https://cdn.jsdelivr.net/pyodide/v0.29.0/full/"});
-    const risposta = await fetch("python/metric_learning.py?v=20261210-scaling2",{cache:"no-cache"});
+    const risposta = await fetch("python/metric_learning.py?v=20261210-scaling3",{cache:"no-cache"});
     if (!risposta.ok) throw Error("Modulo di apprendimento non disponibile.");
     await runtime.runPythonAsync(await risposta.text());
     return {runtime, apprendi:runtime.globals.get("apprendi_json"), statistiche:runtime.globals.get("statistiche_riscalamento_json"), caricamento_ms:performance.now()-t0};

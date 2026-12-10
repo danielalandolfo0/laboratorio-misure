@@ -58,6 +58,18 @@ const base="http://127.0.0.1:8765/";
       assert.equal(py.blocks.length,misto?2:3);
       assert.ok(Math.abs(py.blocks.reduce((s,b)=>s+b.weight,0)-1)<1e-10);
       assert.ok(config.blocks.some(b=>b.candidateMeasures.includes(misto?"custom_block":"custom_category")));
+      assert.ok(config.blocks.every(b=>!("precomputedMatrix" in b)));
+      if(misto){
+        const block=config.blocks.find(b=>b.components);
+        assert.deepEqual(block.vectors[0],["Rosso",120]);
+        assert.equal(block.components[1].scaling,"minmax");
+        assert.equal(block.components[0].categorySimilarities.length,6);
+      }else{
+        const block=config.blocks.find(b=>b.id==="price");
+        assert.equal(block.scaling,"minmax");
+        assert.equal(block.productAbsence,"yes");
+        assert.deepEqual(block.vectors[0],[120]);
+      }
       assert.deepEqual(py.rankMatrix,js.rankMatrix);
       assert.equal(py.respected,js.respected);
       assert.equal(py.blocks.length,js.blocks.length);
