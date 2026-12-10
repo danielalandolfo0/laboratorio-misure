@@ -71,6 +71,54 @@ class TestApprendimento(unittest.TestCase):
         self.assertTrue(all(w>=0 for w in r["weights"]))
         self.assertClose(r["objective"],funzione_obiettivo(r["weights"],[[-1,1]]))
 
+    def test_minimi_analitici_due_blocchi(self):
+        # Oracolo indipendente: w=(t,1-t), t in [0,1].
+        # F è quadratica a tratti. Minimo tra estremi, punti angolosi
+        # della hinge e punti stazionari interni ai tratti.
+        def oracle(deltas, gamma, lam):
+            punti = {0.,1.}
+            for a,b in deltas:
+                if a != b:
+                    t = -(gamma+b)/(a-b)
+                    if 0 < t < 1:
+                        punti.add(t)
+            punti = sorted(punti)
+            candidati = punti[:]
+            if lam > 0:
+                for lo,hi in zip(punti,punti[1:]):
+                    mid = (lo+hi)/2
+                    derivata = (sum(a-b for a,b in deltas
+                                    if gamma+b+(a-b)*mid > 0)/len(deltas)
+                                if deltas else 0.)
+                    candidati.append(max(lo,min(hi,.5-derivata/(4*lam))))
+            def valore(t):
+                hinge = (sum(max(0.,gamma+b+(a-b)*t) for a,b in deltas)
+                         /len(deltas) if deltas else 0.)
+                return hinge+2*lam*(t-.5)**2
+            return min((valore(t),t) for t in candidati)
+
+        casi = [
+            ([[-1,1]],.05,.01,.0000125),
+            ([[1,-1],[-1,1]],.05,.01,.05),
+            ([[-.25,.25],[-.5,1]],.05,.01,.0008),
+            ([[0,1],[0,1]],.05,.01,.055),
+            ([[-1,1]],.05,0.,0.),
+            ([[.2,-.4],[-.1,.8],[.5,-.4]],.05,.01,1/6),
+        ]
+        for delta,gamma,lam,atteso in casi:
+            minimo,t = oracle(delta,gamma,lam)
+            self.assertClose(minimo,atteso)
+            r = ottimizza_pesi(delta,2,gamma,lam)
+            self.assertClose(sum(r["weights"]),1.)
+            self.assertTrue(all(w>=0 for w in r["weights"]))
+            gap = r["objective"]-minimo
+            self.assertGreaterEqual(gap,-1e-12)
+            # Soglia di regressione per questi sei problemi, non
+            # certificato generale di convergenza né sui pesi.
+            self.assertLess(gap,4e-4)
+            self.assertClose(r["objective"],
+                             funzione_obiettivo(r["weights"],delta,gamma,lam))
+
     def test_parita(self):
         rng=random.Random(20261210)
         casi=[]
