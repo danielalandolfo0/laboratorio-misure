@@ -112,7 +112,7 @@
   // riutilizzando l'interprete Python del CSV.
   async function caricaMisure() {
     await ready;
-    const risposta = await fetch("python/misure.py?v=20261210-numeriche2", {cache: "no-cache"});
+    const risposta = await fetch("python/misure.py?v=20261210-correlazioni1", {cache: "no-cache"});
     if (!risposta.ok) throw new Error("Non è stato possibile caricare le misure Python.");
     const codice = await risposta.text();
     // Namespace separato per non alterare le funzioni del preprocessing.
@@ -122,7 +122,8 @@
       return {
         binaria: spazio.get("calcola_binaria_json"),
         minkowski: spazio.get("calcola_minkowski_json"),
-        altreNumeriche: spazio.get("calcola_altre_numeriche_json")
+        altreNumeriche: spazio.get("calcola_altre_numeriche_json"),
+        correlazione: spazio.get("calcola_correlazione_json")
       };
     } finally {
       spazio.destroy();
@@ -149,6 +150,7 @@
   const calcolaBinaria = (...args) => calcolaMisura("binaria", ...args);
   const calcolaMinkowski = (...args) => calcolaMisura("minkowski", ...args);
   const calcolaAltreNumeriche = (...args) => calcolaMisura("altreNumeriche", ...args);
+  const calcolaCorrelazione = (...args) => calcolaMisura("correlazione", ...args);
 
-  window.Preprocessing = { ready, anteprimaImportazione, preparaTabella, creaCsv, creaPiano, calcolaMatrice, creaRapporto, analizzaDiagnosi, calcolaBinaria, calcolaMinkowski, calcolaAltreNumeriche };
+  window.Preprocessing = { ready, anteprimaImportazione, preparaTabella, creaCsv, creaPiano, calcolaMatrice, creaRapporto, analizzaDiagnosi, calcolaBinaria, calcolaMinkowski, calcolaAltreNumeriche, calcolaCorrelazione };
 })();

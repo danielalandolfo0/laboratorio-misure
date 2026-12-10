@@ -330,3 +330,110 @@ def calcola_minkowski_json(tipo: str, x_json: str, y_json: str,
 def calcola_altre_numeriche_json(tipo: str, x_json: str, y_json: str,
                                 parametri_json: str) -> str:
     return _risultato_numerico_json(calcola_altre_numeriche, tipo, x_json, y_json, parametri_json)
+
+
+# Similarità e correlazioni: non si trasformano implicitamente in distanze.
+def _coseno_stabile(x, y):
+    """Normalizza le direzioni prima del prodotto scalare."""
+    sx, sy = max(map(abs, x)), max(map(abs, y))
+    if sx == 0 or sy == 0:
+        return None
+    a, b = [v / sx for v in x], [v / sy for v in y]
+    na, nb = math.hypot(*a), math.hypot(*b)
+    valore = math.fsum((u / na) * (v / nb) for u, v in zip(a, b))
+    return max(-1.0, min(1.0, valore))
+
+
+def _centra_stabile(vettore):
+    """Profilo centrato, a meno di un fattore strettamente positivo."""
+    origine = vettore[0]
+    scarti = [v - origine for v in vettore]
+    # Evita overflow nella sottrazione di coordinate di segno opposto.
+    if any(not math.isfinite(v) for v in scarti):
+        scala = max(map(abs, vettore))
+        scarti = [v / scala - origine / scala for v in vettore]
+    scala = max(map(abs, scarti))
+    if scala == 0:
+        return scarti
+    scarti = [v / scala for v in scarti]
+    media = math.fsum(scarti) / len(scarti)
+    return [v - media for v in scarti]
+
+
+def coefficiente_pearson(x, y):
+    """Pearson come coseno dei profili centrati; None se costanti."""
+    return _coseno_stabile(_centra_stabile(x), _centra_stabile(y))
+
+
+def ranghi_medi(vettore):
+    """Ranghi crescenti, indicizzati da 1, con rango medio per pari merito."""
+    ordinati = sorted(range(len(vettore)), key=vettore.__getitem__)
+    ranghi = [0.0] * len(vettore)
+    i = 0
+    while i < len(ordinati):
+        h = i + 1
+        while h < len(ordinati) and vettore[ordinati[h]] == vettore[ordinati[i]]:
+            h += 1
+        rango = (i + 1 + h) / 2
+        for k in range(i, h):
+            ranghi[ordinati[k]] = rango
+        i = h
+    return ranghi
+
+
+def calcola_correlazione(tipo: str, x: Sequence, y: Sequence,
+                         parametri: dict | None = None) -> dict:
+    """Coseno, Pearson, Spearman e Kendall tau-b, con dettagli per la UI."""
+    _valida_vettori(x, y)
+    x, y = [float(v) for v in x], [float(v) for v in y]
+    dettagli = {}
+    if tipo == "cosine":
+        valore = _coseno_stabile(x, y)
+        messaggio = "La similarità coseno non è definita se almeno uno dei due vettori è nullo."
+    elif tipo == "pearson":
+        valore = coefficiente_pearson(x, y)
+        messaggio = "Pearson non è definita se almeno uno dei due vettori è costante."
+    elif tipo in ("spearman", "kendall_tau_b"):
+        rx, ry = ranghi_medi(x), ranghi_medi(y)
+        dettagli = {"ranghiX": rx, "ranghiY": ry}
+        if tipo == "spearman":
+            valore = coefficiente_pearson(rx, ry)
+            messaggio = ("Spearman non è definita se almeno uno dei due vettori "
+                         "assegna lo stesso rango a tutte le coordinate.")
+        else:
+            C = D = Tx = Ty = 0
+            for i in range(len(x) - 1):
+                for h in range(i + 1, len(x)):
+                    sx = (x[i] > x[h]) - (x[i] < x[h])
+                    sy = (y[i] > y[h]) - (y[i] < y[h])
+                    if sx == sy == 0:
+                        continue
+                    if sx == 0:
+                        Tx += 1
+                    elif sy == 0:
+                        Ty += 1
+                    elif sx == sy:
+                        C += 1
+                    else:
+                        D += 1
+            dettagli["conteggiRango"] = {"C": C, "D": D, "Tx": Tx, "Ty": Ty}
+            denominatore = math.sqrt((C + D + Tx) * (C + D + Ty))
+            valore = (C - D) / denominatore if denominatore else None
+            if valore is not None:
+                valore = max(-1.0, min(1.0, valore))
+            messaggio = "Kendall τb non è definito perché non vi sono abbastanza coppie confrontabili."
+    else:
+        raise ValueError("Misura numerica non riconosciuta.")
+    risultato = {"definita": valore is not None, "valore": valore,
+                 "distanza": None, "scarti": [], "contributi": []}
+    if valore is None:
+        risultato["messaggio"] = messaggio
+    else:
+        risultato["coefficiente"] = valore
+    risultato.update(dettagli)
+    return risultato
+
+
+def calcola_correlazione_json(tipo: str, x_json: str, y_json: str,
+                              parametri_json: str) -> str:
+    return _risultato_numerico_json(calcola_correlazione, tipo, x_json, y_json, parametri_json)

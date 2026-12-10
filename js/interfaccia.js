@@ -223,11 +223,19 @@
       const media = vettore.reduce((a, b) => a + b, 0) / vettore.length;
       return vettore.map(v => v - media);
     };
+    // Solo per il disegno: scala comune per evitare overflow delle coordinate.
+    const scala = Math.max(...x.map(Math.abs), ...y.map(Math.abs));
+    const riscalato = scala > 1e150;
+    if (riscalato) {
+      x = x.map(v => v / scala);
+      y = y.map(v => v / scala);
+    }
     const Xv = tipo === "pearson" ? centra(x) : x.slice();
     const Yv = tipo === "pearson" ? centra(y) : y.slice();
     $("geometry-subtitle").textContent = tipo === "pearson"
       ? "I profili centrati sono applicati all'origine: Pearson è il coseno dell'angolo fra essi."
       : "I vettori sono applicati all'origine: il loro angolo determina la similarità coseno.";
+    if (riscalato) $("geometry-subtitle").textContent += " Coordinate riscalate per la visualizzazione.";
     const massimoX = Math.max(1, Math.abs(Xv[0]), Math.abs(Yv[0])) * 1.25;
     const massimoY = Math.max(1, Math.abs(Xv[1]), Math.abs(Yv[1])) * 1.25;
     const sx = v => margine + (v + massimoX) / (2 * massimoX) * (larghezza - 2 * margine);
@@ -310,9 +318,13 @@
       const altreNumeriche = tipoDati === "numeric" && [
         "mahalanobis", "canberra", "bray_curtis", "chi_square"
       ].includes(tipo);
+      const correlazione = tipoDati === "numeric" && [
+        "cosine", "pearson", "spearman", "kendall_tau_b"
+      ].includes(tipo);
       const calcolaPython = tipoDati === "binary" ? window.Preprocessing?.calcolaBinaria
         : minkowski ? window.Preprocessing?.calcolaMinkowski
-        : altreNumeriche ? window.Preprocessing?.calcolaAltreNumeriche : null;
+        : altreNumeriche ? window.Preprocessing?.calcolaAltreNumeriche
+        : correlazione ? window.Preprocessing?.calcolaCorrelazione : null;
       if (calcolaPython) {
         aggiornaTesti(parametri);
         $("result").textContent = "Calcolo…";
