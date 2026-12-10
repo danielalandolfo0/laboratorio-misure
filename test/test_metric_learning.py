@@ -1,0 +1,215 @@
+"""Confronti del nucleo di apprendimento con il codice JS effettivo."""
+import json
+import math
+from pathlib import Path
+import random
+import subprocess
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "python"))
+from metric_learning import (funzione_obiettivo, proiezione_simplesso,
+                             sottogradiente, ottimizza_pesi, matrice_normalizzata,
+                             matrice_categoriale, vincoli_coerenti, apprendi,
+                             apprendi_json, matrice_ranghi)
+
+# Espone le funzioni private soltanto nella VM di test, senza modificare
+# il codice di produzione o ricopiare le formule in JavaScript.
+SCRIPT = """
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync('js/metric-learning-python-fallback.js','utf8');
+const anchor = 'window.LearningTrainer = Object.freeze({train,labels:LABELS,consistentConstraints});';
+if (!source.includes(anchor)) throw new Error('Export JS non trovato');
+const context = {window:{}};
+vm.runInNewContext(source.replace(anchor,
+  'window.LearningTrainer = {projectSimplex,objective,optimizeWeights,normalizedMatrix,categoryMatrix,consistentConstraints,train};'), context);
+const T=context.window.LearningTrainer;
+const casi=JSON.parse(fs.readFileSync(0,'utf8'));
+process.stdout.write(JSON.stringify(casi.map(([nome,args])=>T[nome](...args))));
+"""
+
+
+class TestApprendimento(unittest.TestCase):
+    def assertClose(self, a, b):
+        self.assertTrue(math.isclose(a, b, rel_tol=1e-10, abs_tol=1e-10),
+                        f"{a} != {b}")
+
+    def assertVettore(self, a, b):
+        self.assertEqual(len(a),len(b))
+        for x,y in zip(a,b):
+            self.assertClose(x,y)
+
+    def test_definizioni(self):
+        self.assertVettore(proiezione_simplesso([-1,2,2]),[0,.5,.5])
+        self.assertVettore(proiezione_simplesso([0,0,0]),[1/3]*3)
+        self.assertVettore(proiezione_simplesso([.1,.2,.7]),[.1,.2,.7])
+        self.assertClose(funzione_obiettivo([.75,.25],[[-1,1],[.2,.6]]),.17625)
+        # Seconda hinge attiva, prima inattiva.
+        self.assertVettore(sottogradiente([.75,.25],[[-1,1],[.2,.6]]),[.105,.295])
+        # Alla soglia gamma + w·delta = 0 si usa il sottogradiente zero.
+        self.assertVettore(sottogradiente([.5,.5],[[0,0]],0,0),[0,0])
+        self.assertEqual(ottimizza_pesi([],1)["weights"],[1])
+        self.assertVettore(ottimizza_pesi([],3)["weights"],[1/3]*3)
+        # In questo caso il minimo esatto è al margine w_1=.525.
+        r=ottimizza_pesi([[-1,1]],2)
+        # Minimo analitico: L(.525,.475) = 0.0000125. Il metodo
+        # originale, con passo e budget fissati, non raggiunge quel minimo.
+        # Verifichiamo il gap in valore, non una precisione sui pesi
+        # che il metodo non garantisce (la parità JS è testata a parte).
+        minimo_esatto=funzione_obiettivo([.525,.475],[[-1,1]])
+        self.assertClose(minimo_esatto,.0000125)
+        self.assertGreaterEqual(r["objective"],minimo_esatto-1e-12)
+        self.assertLess(r["objective"]-minimo_esatto,4e-4)
+        self.assertClose(sum(r["weights"]),1)
+        self.assertTrue(all(w>=0 for w in r["weights"]))
+        self.assertClose(r["objective"],funzione_obiettivo(r["weights"],[[-1,1]]))
+
+    def test_parita(self):
+        rng=random.Random(20261210)
+        casi=[]
+        for n in range(1,9):
+            for _ in range(20):
+                v=[rng.randint(-80,80)/16 for _ in range(n)]
+                casi.append(("projectSimplex",[v]))
+            for k in (0,1,2,5,20):
+                deltas=[[rng.randint(-16,16)/16 for _ in range(n)] for _ in range(k)]
+                w=proiezione_simplesso([rng.random() for _ in range(n)])
+                for gamma,lambda_ in ((.05,.01),(0,0),(.125,.1)):
+                    casi.append(("objective",[w,deltas,gamma,lambda_]))
+                    casi.append(("optimizeWeights",[deltas,n,gamma,lambda_]))
+        esito=subprocess.run(["node","-e",SCRIPT],cwd=ROOT,input=json.dumps(casi),
+                             text=True,capture_output=True,check=True)
+        attesi=json.loads(esito.stdout)
+        self.assertEqual(len(casi),len(attesi))
+        for (nome,args),atteso in zip(casi,attesi):
+            with self.subTest(nome=nome,args=args):
+                if nome=="projectSimplex":
+                    r=proiezione_simplesso(*args)
+                    self.assertVettore(r,atteso)
+                    self.assertClose(sum(r),1)
+                    self.assertTrue(all(w>=0 for w in r))
+                    self.assertVettore(proiezione_simplesso(r),r)
+                elif nome=="objective":
+                    self.assertClose(funzione_obiettivo(*args),atteso)
+                else:
+                    r=ottimizza_pesi(*args)
+                    self.assertVettore(r["weights"],atteso["weights"])
+                    self.assertClose(r["objective"],atteso["objective"])
+                    self.assertClose(sum(r["weights"]),1)
+                    self.assertTrue(all(w>=0 for w in r["weights"]))
+                    deltas,n,gamma,lambda_=args
+                    iniziale=funzione_obiettivo([1/n]*n,deltas,gamma,lambda_)
+                    self.assertLessEqual(r["objective"],iniziale+1e-12)
+
+    def test_matrici_e_vincoli(self):
+        tipi=("manhattan","euclidean","pointwise","chebyshev","minkowski",
+              "mahalanobis","canberra","braycurtis","hellinger","jensen_shannon",
+              "aitchison","cosine","correlation","dtw","lcss","matching","exact",
+              "hamming","jaccard","gower","ordinal_steps","levenshtein")
+        rng=random.Random(44)
+        blocchi=[[[0,0],[0,0]],[[1,2],[2,4],[3,6]],[[1,2],[2,1]],
+                 [[1,1],[2,2],[3,3]],[[0,1],[1,0],[1,1]],
+                 [[-1,2],[2,-1],[0,1]]]
+        for n in (3,5,8):
+            for p in (1,2,3):
+                blocchi.append([[rng.randint(1,15)/4 for _ in range(p)] for _ in range(n)])
+                blocchi.append([[rng.randint(-8,8)/4 for _ in range(p)] for _ in range(n)])
+        casi=[("normalizedMatrix",[v,tipo]) for v in blocchi for tipo in tipi]
+        casi += [("normalizedMatrix",[[["rosso"],["blu"],["rosso"]],tipo])
+                 for tipo in ("matching","exact","hamming")]
+        casi += [("categoryMatrix",[[["A"],["B"],["C"],["A"]],
+                 [{"a":"A","b":"B","s":.25},{"a":"B","b":"C","s":.5},
+                  {"a":"A","b":"C","s":.75}]])]
+        risposte=[{"chosen":[1,2],"excluded":3},{"chosen":[1,3],"excluded":2}]
+        casi += [("consistentConstraints",[r]) for r in ([],risposte[:1],risposte,risposte*2)]
+        for _ in range(30):
+            rr=[]
+            for _ in range(10):
+                a,b,c=rng.sample(range(1,9),3)
+                rr.append({"chosen":[a,b],"excluded":c})
+            casi.append(("consistentConstraints",[rr]))
+        esito=subprocess.run(["node","-e",SCRIPT],cwd=ROOT,input=json.dumps(casi),
+                             text=True,capture_output=True,check=True)
+        for (nome,args),atteso in zip(casi,json.loads(esito.stdout)):
+            with self.subTest(nome=nome,args=args):
+                if nome=="consistentConstraints":
+                    self.assertEqual(vincoli_coerenti(*args),atteso)
+                    continue
+                r=matrice_normalizzata(*args) if nome=="normalizedMatrix" else matrice_categoriale(*args)
+                if atteso is None:
+                    self.assertIsNone(r)
+                else:
+                    self.assertIsNotNone(r)
+                    self.assertEqual(len(r),len(atteso))
+                    for i,(a,b) in enumerate(zip(r,atteso)):
+                        self.assertVettore(a,b)
+                        self.assertEqual(a[i],0)
+                        for j,v in enumerate(a):
+                            self.assertClose(v,r[j][i])
+                            self.assertTrue(0<=v<=1)
+        self.assertEqual(vincoli_coerenti(risposte)["removed"],2)
+        self.assertEqual(matrice_normalizzata([[0],[0]],"braycurtis"),[[0,0],[0,0]])
+        self.assertEqual(matrice_normalizzata([[1,2],[2,4],[3,6]],"aitchison"),[[0]*3 for _ in range(3)])
+        self.assertEqual(matrice_normalizzata([[1,2],[2,3]],"aitchison"),[[0,1],[1,0]])
+        with self.assertRaisesRegex(ValueError,"Completa tutti"):
+            matrice_categoriale([["A"],["B"]],[])
+        with self.assertRaisesRegex(ValueError,"duplicato"):
+            matrice_categoriale([["A"],["B"]],[{"a":"A","b":"B","s":.2},{"a":"B","b":"A","s":.3}])
+
+    def test_trainer_completo(self):
+        ids=[10,2,4,1,7]
+        risposte=[{"chosen":[10,2],"excluded":4},{"chosen":[1,7],"excluded":2},
+                  {"chosen":[10,4],"excluded":2},{"chosen":[4,7],"excluded":1}]
+        numerico={"id":"n","label":"Numerico","vectors":[[1,2],[1,3],[5,1],[8,2],[9,4]],
+                  "candidateMeasures":["manhattan","euclidean","canberra","cosine"]}
+        categorie={"id":"c","label":"Categorie","vectors":[["A"],["A"],["B"],["C"],["C"]],
+                   "candidateMeasures":["matching","custom_category"],
+                   "categorySimilarities":[{"a":"A","b":"B","s":.3},
+                    {"a":"A","b":"C","s":.1},{"a":"B","b":"C","s":.7}]}
+        D=[[abs(i-j)/4 for j in range(5)] for i in range(5)]
+        custom={"id":"m","label":"Misto","vectors":[[0]]*5,
+                "candidateMeasures":["custom_block"],"precomputedMatrix":D}
+        # 3^6 = 729: esercita il ramo coordinato con più partenze.
+        grandi=[{**numerico,"id":str(i),"candidateMeasures":["manhattan","euclidean","chebyshev"]}
+                for i in range(6)]
+        casi=[{"rowIds":ids,"blocks":b,"answers":risposte} for b in
+              ([numerico],[categorie],[numerico,categorie,custom],grandi)]
+        casi.append({"rowIds":ids,"blocks":[numerico],"answers":risposte,"gamma":0,"lambda":0})
+        esito=subprocess.run(["node","-e",SCRIPT],cwd=ROOT,
+                             input=json.dumps([("train",[c]) for c in casi]),
+                             text=True,capture_output=True,check=True)
+        for caso,atteso in zip(casi,json.loads(esito.stdout)):
+            with self.subTest(blocchi=len(caso["blocks"])):
+                r=apprendi(caso)
+                self.assertEqual(r.keys(),atteso.keys())
+                for k,v in atteso.items():
+                    if k=="objective":
+                        self.assertClose(r[k],v)
+                    elif k=="blocks":
+                        for a,b in zip(r[k],v):
+                            self.assertClose(a["weight"],b["weight"])
+                            self.assertEqual({k:v for k,v in a.items() if k!="weight"},
+                                             {k:v for k,v in b.items() if k!="weight"})
+                    else:
+                        self.assertEqual(r[k],v)
+                self.assertClose(sum(b["weight"] for b in r["blocks"]),1)
+                for riga in r["rankMatrix"]:
+                    self.assertEqual(sorted(riga),list(range(1,len(ids)+1)))
+        self.assertEqual(matrice_ranghi([[0,0],[0,0]],[10,2]),[[2,1],[2,1]])
+        self.assertTrue(json.loads(apprendi_json(json.dumps(casi[0])))["ok"])
+        self.assertFalse(json.loads(apprendi_json(json.dumps({**casi[0],"answers":[]})))["ok"])
+
+    def test_input_invalidi(self):
+        for args in (([],0), ([[1,2]],1), ([[math.nan]],1),
+                     ([[1]],1,-1,.01), ([[1]],1,.05,-1)):
+            with self.assertRaises(ValueError):
+                ottimizza_pesi(*args)
+        for v in ([],[math.inf],[math.nan]):
+            with self.assertRaises(ValueError):
+                proiezione_simplesso(v)
+
+
+if __name__=="__main__":
+    unittest.main()
