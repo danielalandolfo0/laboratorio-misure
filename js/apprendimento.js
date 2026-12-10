@@ -79,7 +79,8 @@
     return new Intl.NumberFormat("it-IT", {maximumFractionDigits:2}).format(value);
   }
 
-  function scalingParameters(feature, method) {
+  // Fallback per la sola anteprima, se Python non è disponibile.
+  function scalingParametersFallback(feature, method) {
     const values = featureValues(feature);
     if (method === "zscore") {
       const average = mean(values);
@@ -96,27 +97,14 @@
     return "—";
   }
 
-  function scaledFeatureValues(feature, method) {
-    const values = featureValues(feature);
-    if (method === "zscore") {
-      const average = mean(values);
-      const deviation = Math.sqrt(values.reduce((total,value) => total + (value - average) ** 2, 0) / values.length);
-      return values.map(value => deviation ? (value - average) / deviation : 0);
-    }
-    if (method === "robust") {
-      const median = percentile(values,.5);
-      const range = percentile(values,.75) - percentile(values,.25);
-      return values.map(value => range ? (value - median) / range : 0);
-    }
-    if (method === "minmax") {
-      const minimum = Math.min(...values), range = Math.max(...values) - minimum;
-      return values.map(value => range ? (value - minimum) / range : 0);
-    }
-    if (method === "maxabs") {
-      const maximum = Math.max(...values.map(Math.abs));
-      return values.map(value => maximum ? value / maximum : 0);
-    }
-    return [...values];
+  let statistichePromise = null;
+  let versioneAnteprima = 0;
+  function descriviParametri(s, method) {
+    if (method === "zscore") return "media " + formatNumber(s.media) + " · σ " + formatNumber(s.sigma);
+    if (method === "robust") return "mediana " + formatNumber(s.mediana) + " · IQR " + formatNumber(s.iqr);
+    if (method === "minmax") return "min " + s.minimo + " · max " + s.massimo;
+    if (method === "maxabs") return "max |x| " + s.massimoAssoluto;
+    return "—";
   }
 
   function renderGroupAssignments() {
@@ -141,13 +129,30 @@
       '<option value="none"' + (state.scaling[group.key] === "none" ? " selected" : "") + '>Valori originali</option>' +
       '</select></label>'
     ).join("");
-    $("learning-scaling-body").innerHTML = FEATURES.map(feature => {
+    const versione = ++versioneAnteprima;
+    const scelte = FEATURES.map(feature => {
       const group = groups.find(candidate => candidate.features.includes(feature));
-      const method = state.scaling[group.key];
+      return {feature, group, method:state.scaling[group.key]};
+    });
+    $("learning-scaling-body").innerHTML = scelte.map(({feature,group,method}) => {
       const names = {zscore:"Z-score", robust:"Robusto", minmax:"Min–max", maxabs:"Max-abs", none:"Originale"};
       return '<tr><td>' + group.label + '</td><th scope="row">' + feature.label + '</th><td>' + names[method] +
-        '</td><td><span class="method-params">' + scalingParameters(feature, method) + '</span></td></tr>';
+        '</td><td><span class="method-params" data-feature="' + feature.key + '">Calcolo…</span></td></tr>';
     }).join("");
+    // Una sola chiamata Python per i parametri di tutte le colonne.
+    statistichePromise ??= window.LearningPython.statistiche(Object.fromEntries(FEATURES.map(f=>[f.key,featureValues(f)])));
+    statistichePromise.then(stats=>{
+      if (versione !== versioneAnteprima) return;
+      $("learning-scaling-body").dataset.motore=stats?"python":"javascript";
+      for (const {feature,method} of scelte) {
+        const cell=$("learning-scaling-body").querySelector('[data-feature="'+feature.key+'"]');
+        cell.textContent=stats?descriviParametri(stats[feature.key],method):scalingParametersFallback(feature,method);
+      }
+    }).catch(error=>{
+      if (versione !== versioneAnteprima) return;
+      $("learning-scaling-body").dataset.motore="errore";
+      for (const cell of $("learning-scaling-body").querySelectorAll(".method-params")) cell.textContent=error.message;
+    });
   }
 
   function activeGroups() {
@@ -319,12 +324,12 @@
     const groups = activeGroups();
     return state.candidateMeasures.map(block => {
       const group = groups.find(candidate => candidate.key === block.id);
-      const columns = group.features.map(feature => scaledFeatureValues(feature,block.scaling));
       return {
         id:block.id,
         label:block.label,
         candidateMeasures:block.candidateMeasures,
-        vectors:LINNERUD.map((_,row) => columns.map(column => column[row]))
+        scaling:block.scaling,
+        vectors:LINNERUD.map(row => group.features.map(f=>row[f.field][f.index]))
       };
     });
   }
@@ -458,6 +463,7 @@
     void window.LearningPython.prepara();
     $("confirm-blocks").disabled = true;
     $("confirm-blocks").textContent = "Blocchi confermati";
+    renderScalingTable();
     showStage("scaling-stage");
   });
 
@@ -465,7 +471,7 @@
     const select = event.target.closest(".learning-group-assignment");
     if (!select) return;
     state.assignments[select.dataset.feature] = select.value;
-    renderScalingTable();
+    if (!$("scaling-stage").hidden) renderScalingTable();
   });
 
   $("block-scaling-controls").addEventListener("change", event => {
@@ -588,5 +594,4 @@
   });
 
   renderGroupAssignments();
-  renderScalingTable();
 })();

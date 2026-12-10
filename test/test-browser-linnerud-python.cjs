@@ -12,6 +12,12 @@ const cfg={rowIds:[1,2,3],blocks:[{id:"b",label:"Blocco",vectors:[[0],[1],[4]],c
     page.on("pageerror",error=>errors.push(error.message));
     await page.goto(base+"apprendimento.html",{waitUntil:"domcontentloaded"});
     await page.locator("#confirm-blocks").click();
+    await page.locator('#learning-scaling-body[data-motore="python"]').waitFor({state:"visible"});
+    assert.match(await page.locator('.method-params[data-feature="chins"]').innerText(),/media/);
+    await page.locator('#block-scaling-controls select[data-group="exercise"]').selectOption("robust");
+    await page.waitForFunction(()=>document.querySelector('.method-params[data-feature="chins"]').textContent.includes("IQR"));
+    await page.locator('#block-scaling-controls select[data-group="exercise"]').selectOption("zscore");
+    await page.waitForFunction(()=>document.querySelector('.method-params[data-feature="chins"]').textContent.includes("media"));
     await page.locator("#confirm-scaling").click();
     // Rendi deterministiche le risposte; ogni blocco viene confermato
     // con un confronto di grandezze non composizionali né temporali.
@@ -32,7 +38,9 @@ const cfg={rowIds:[1,2,3],blocks:[{id:"b",label:"Blocco",vectors:[[0],[1],[4]],c
     }
     await page.locator("#confirm-meaning").click();
     await page.evaluate(()=>{
+      const py=window.LearningPython;
       window.LearningTrainer={train(){throw Error("Fallback JS inatteso");}};
+      window.LearningPython={...py,train(c){window.__linnerudTraining=JSON.parse(JSON.stringify(c));return py.train(c);}};
     });
     for(let i=0;i<10;i++){
       await page.locator("#candidate-grid .candidate-card").nth(0).click();
@@ -44,6 +52,9 @@ const cfg={rowIds:[1,2,3],blocks:[{id:"b",label:"Blocco",vectors:[[0],[1],[4]],c
     assert.equal(await page.locator("#learning-result").getAttribute("data-motore"),"python");
     assert.equal(await page.locator("#rank-matrix-body tr").count(),20);
     const result=await page.evaluate(()=>JSON.parse(sessionStorage.getItem("laboratorio-misure:apprendimento-result:v1")));
+    const raw=await page.evaluate(()=>window.__linnerudTraining);
+    assert.ok(raw.blocks.every(b=>b.scaling==="zscore"));
+    assert.deepEqual(raw.blocks[0].vectors[0],[5,162,60]);
     assert.equal(result.total,10);
     assert.ok(Math.abs(result.blocks.reduce((s,b)=>s+b.weight,0)-1)<1e-10);
     for(const row of result.rankMatrix) assert.deepEqual([...row].sort((a,b)=>a-b),Array.from({length:20},(_,i)=>i+1));
@@ -62,6 +73,9 @@ const cfg={rowIds:[1,2,3],blocks:[{id:"b",label:"Blocco",vectors:[[0],[1],[4]],c
     const fallback=await browser.newPage();
     await fallback.route("**/python/metric_learning.py?*",r=>r.abort());
     await fallback.goto(base+"apprendimento.html",{waitUntil:"domcontentloaded"});
+    await fallback.locator("#confirm-blocks").click();
+    await fallback.locator('#learning-scaling-body[data-motore="javascript"]').waitFor({state:"visible"});
+    assert.match(await fallback.locator('.method-params[data-feature="chins"]').innerText(),/media/);
     const r=await fallback.evaluate(c=>window.LearningPython.train({...c,blocks:c.blocks.map(b=>({...b,scaling:"minmax"}))}),cfg);
     assert.equal(r.motore,"javascript");
     assert.equal(r.risultato.respected,1);

@@ -446,6 +446,26 @@ def parametri_riscalamento(valori, metodo):
     raise ValueError("Metodo di riscalamento non riconosciuto.")
 
 
+def statistiche_riscalamento(valori):
+    """Parametri numerici usati per visualizzare i cinque metodi di riscalamento."""
+    media, sigma = parametri_riscalamento(valori,"zscore")
+    mediana, iqr = parametri_riscalamento(valori,"robust")
+    return {"media": media, "sigma": sigma, "mediana": mediana, "iqr": iqr,
+            "minimo": min(valori), "massimo": max(valori),
+            "massimoAssoluto": max(map(abs,valori))}
+
+
+def statistiche_riscalamento_json(colonne_json):
+    """Interfaccia per la tabella dei parametri, indipendente dall'apprendimento."""
+    import json
+    try:
+        colonne = json.loads(colonne_json)
+        risultato = {k: statistiche_riscalamento(v) for k,v in colonne.items()}
+        return json.dumps({"ok": True,"risultato": risultato},allow_nan=False)
+    except (ValueError,TypeError,AttributeError,OverflowError) as errore:
+        return json.dumps({"ok": False,"errore":str(errore)})
+
+
 def riscala_colonna(valori, metodo):
     centro, divisore = parametri_riscalamento(valori,metodo)
     if metodo == "none":

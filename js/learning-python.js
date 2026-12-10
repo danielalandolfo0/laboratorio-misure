@@ -7,10 +7,10 @@
     const t0 = performance.now();
     if (typeof loadPyodide !== "function") throw Error("Python non disponibile.");
     const runtime = await loadPyodide({indexURL:"https://cdn.jsdelivr.net/pyodide/v0.29.0/full/"});
-    const risposta = await fetch("python/metric_learning.py?v=20261210-scaling1",{cache:"no-cache"});
+    const risposta = await fetch("python/metric_learning.py?v=20261210-scaling2",{cache:"no-cache"});
     if (!risposta.ok) throw Error("Modulo di apprendimento non disponibile.");
     await runtime.runPythonAsync(await risposta.text());
-    return {runtime, apprendi:runtime.globals.get("apprendi_json"), caricamento_ms:performance.now()-t0};
+    return {runtime, apprendi:runtime.globals.get("apprendi_json"), statistiche:runtime.globals.get("statistiche_riscalamento_json"), caricamento_ms:performance.now()-t0};
   }
   function avvia() {
     if (!caricamento) {
@@ -21,6 +21,15 @@
   function prepara() {
     // Nessun errore non gestito se la rete è indisponibile: train ritenterà.
     return avvia().then(()=>true,()=>false);
+  }
+  async function statistiche(colonne) {
+    const payload = JSON.stringify(colonne);
+    let motore;
+    try { motore = await avvia(); }
+    catch (_) { return null; } // Solo indisponibilità: il chiamante può usare il fallback.
+    const r = JSON.parse(motore.statistiche(payload));
+    if (!r.ok) throw Error(r.errore);
+    return r.risultato;
   }
   async function train(config) {
     const t0 = performance.now();
@@ -41,5 +50,5 @@
     ultimoProfilo = {...risposta.profilo, caricamento_ms:motore.caricamento_ms, attesa_motore_ms:t1-t0, chiamata_python_ms:t2-t1, attesa_totale_ms:t2-t0};
     return {risultato:risposta.risultato,motore:"python",profilo:{...ultimoProfilo}};
   }
-  window.LearningPython = Object.freeze({train,prepara,ultimoProfilo:()=>ultimoProfilo?{...ultimoProfilo}:null});
+  window.LearningPython = Object.freeze({train,prepara,statistiche,ultimoProfilo:()=>ultimoProfilo?{...ultimoProfilo}:null});
 })();
