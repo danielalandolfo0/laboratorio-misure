@@ -230,6 +230,48 @@ class TestApprendimento(unittest.TestCase):
         print(f"Benchmark sottogradiente: riferimento {t1-t0:.3f}s, ottimizzato {t2-t1:.3f}s")
         # Tempi informativi: non imporre soglie dipendenti dall'hardware.
 
+    def test_riuso_sottogradiente(self):
+        # Ciclo di riferimento della versione perf2: nessuna cache degli
+        # insiemi attivi. Confronto esatto e benchmark a parità di iterazioni.
+        from metric_learning import _PASSI, _somma, _prodotto_scalare, _proietta
+        def precedente(deltas, n, gamma, lambda_):
+            u=1/n
+            w=[u]*n
+            medie=[[v/len(deltas) for v in d] for d in deltas]
+            def margini(w):
+                return [gamma+_prodotto_scalare(w,d) for d in deltas]
+            def valore(w,h):
+                return _somma(max(0.0,v) for v in h)/len(deltas)+lambda_*_somma((v-u)**2 for v in w)
+            h=margini(w)
+            best, minimo=w[:],valore(w,h)
+            for passo in _PASSI:
+                g=[0.0]*n
+                for v,d in zip(h,medie):
+                    if v>0:
+                        for r in range(n):
+                            g[r]+=d[r]
+                for r in range(n):
+                    g[r]+=2*lambda_*(w[r]-u)
+                w=_proietta([v-passo*x for v,x in zip(w,g)])
+                h=margini(w)
+                L=valore(w,h)
+                if L<minimo:
+                    best,minimo=w[:],L
+            return {"weights":best,"objective":minimo}
+        rng=random.Random(29)
+        casi=[([[rng.uniform(-1,1) for _ in range(n)] for _ in range(m)],n,g,l)
+              for n in (2,6,12) for m in (5,20,40)
+              for g,l in ((.05,.01),(0,0))]
+        casi.extend([([[0.0]*6]*20,6,0,0), ([[.1]*6]*20,6,.05,.01),
+                     ([[-.1]*6]*20,6,.05,.01)])
+        t0=perf_counter()
+        attesi=[precedente(*c) for c in casi]
+        t1=perf_counter()
+        risultati=[ottimizza_pesi(*c) for c in casi]
+        t2=perf_counter()
+        self.assertEqual(risultati,attesi)
+        print(f"Benchmark cache hinge: riferimento {t1-t0:.3f}s, ottimizzato {t2-t1:.3f}s")
+
     def test_riuso_problemi_identici(self):
         # Due misure coincidono sulle coppie osservate ma non sulle altre.
         A=[[0,.1,.4,.7],[.1,0,.8,.2],[.4,.8,0,.3],[.7,.2,.3,0]]
