@@ -329,13 +329,14 @@
     });
   }
 
-  function renderLearningResult() {
+  async function renderLearningResult() {
+    delete $("learning-result").dataset.motore;
     $("training-status").hidden = false;
     $("training-status").textContent = "Calcolo del risultato…";
     $("training-error").hidden = true;
     $("learning-result").hidden = true;
     try {
-      const result = window.LearningTrainer.train({
+      const {risultato:result,motore} = await window.LearningPython.train({
         rowIds:LINNERUD.map(row => row.id),
         blocks:trainingBlocks(),
         answers:state.answers,
@@ -371,6 +372,7 @@
       };
       $("download-ranks").onclick = () => downloadRankMatrix(result);
       $("training-status").hidden = true;
+      $("learning-result").dataset.motore = motore;
       $("learning-result").hidden = false;
       try {
         sessionStorage.setItem("laboratorio-misure:apprendimento-result:v1", JSON.stringify(result));
@@ -555,7 +557,7 @@
     showStage("comparison-stage");
   });
 
-  $("stop-comparisons").addEventListener("click", () => {
+  $("stop-comparisons").addEventListener("click", async () => {
     if (state.transitionLocked) return;
     state.transitionLocked = true;
     $("batch-card").hidden = true;
@@ -565,8 +567,9 @@
     $("training-error").hidden = true;
     $("learning-result").hidden = true;
     showStage("completion-card");
-    renderLearningResult();
-    state.transitionLocked = false;
+    $("restart-comparisons").disabled = true;
+    try { await renderLearningResult(); }
+    finally { $("restart-comparisons").disabled = false; state.transitionLocked = false; }
   });
 
   $("restart-comparisons").addEventListener("click", () => {
