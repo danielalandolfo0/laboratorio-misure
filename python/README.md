@@ -126,7 +126,7 @@ In [metric_learning.py](metric_learning.py):
    l'ottimizzazione interna è numerica e finita.
 5. `matrice_aggregata`: somma pesata delle matrici locali;
    `matrice_ranghi`: ordinamento per dissimilarità, con criterio
-   di parità basato sugli identificatori. `apprendi` coordina
+   di parità esatta basato sugli identificatori; il riferimento è primo. `apprendi` coordina
    i passaggi e restituisce la matrice dei ranghi.
 
 ## CSV: ordine di lettura
@@ -150,12 +150,14 @@ una coppia senza alcun contributo valido blocca la matrice finale.
   in discordanza. Test con scarti subnormali, grandi, pari merito e
   dissimilarità (1-tau)/2.
 
+- Ranghi ordinali: riferimento sempre al rango 1; altre istanze
+  ordinate per dissimilarità crescente e identificatore numerico
+  a parità esatta. La tolleranza di confronto a coppie è stata rimossa
+  solo dall'ordinamento dei ranghi, non dalla loss o dalla verifica
+  delle preferenze. L'ordine totale è riproducibile anche nel fallback.
+
 ## Limiti aperti (non corretti dal refactoring)
 
-- La matrice dei ranghi del trainer non forza il rango 1 sulla
-  diagonale quando esistono istanze distinte a dissimilarità nulla.
-  La tolleranza di confronto dei ranghi può inoltre dare luogo a
-  parità numeriche non transitive.
 - Le soglie assolute/relative di rango, inversione, Cholesky e
   correlazione sono differenti fra motori; la migrazione non
   stabilisce che siano tutte adeguate a qualsiasi scala.

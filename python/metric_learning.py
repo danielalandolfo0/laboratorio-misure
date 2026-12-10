@@ -668,21 +668,18 @@ def matrice_aggregata(matrici, pesi):
 
 
 def matrice_ranghi(matrice, identificatori):
-    """Ranghi ordinali da 1 a n; parità risolta per identificatore numerico.
+    """Ranghi ordinali da 1 a n; l'istanza di riferimento è sempre prima.
 
-    Si conserva il criterio JS originale, anche quando due istanze
-    distinte hanno dissimilarità nulla. Non si forza la diagonale a 1.
+    Le altre istanze sono ordinate per dissimilarità crescente e, a parità
+    esatta, per identificatore numerico. La chiave lessicografica evita
+    confronti non transitivi introdotti da una tolleranza a coppie.
     """
-    from functools import cmp_to_key
     n = len(identificatori)
     risultato = []
-    for riga in matrice:
-        def confronta(j,k):
-            diff = riga[j] - riga[k]
-            if abs(diff) > TOLLERANZA:
-                return -1 if diff < 0 else 1
-            return (identificatori[j] > identificatori[k]) - (identificatori[j] < identificatori[k])
-        ordine = sorted(range(n), key=cmp_to_key(confronta))
+    for i, riga in enumerate(matrice):
+        ordine = sorted(range(n), key=lambda j: (
+            j != i, riga[j], identificatori[j]
+        ))
         ranghi = [0]*n
         for rango,j in enumerate(ordine,start=1):
             ranghi[j] = rango
