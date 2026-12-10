@@ -15,35 +15,37 @@
   const dot = (a,b) => a.reduce((sum,value,index) => sum + value * b[index], 0);
   const sum = values => values.reduce((total,value) => total + value, 0);
 
-  function invert(matrix) {
-    const n = matrix.length;
-    const work = matrix.map((row,i) => row.concat(Array.from({length:n},(_,j) => i === j ? 1 : 0)));
-    for (let column = 0; column < n; column++) {
-      let pivot = column;
-      for (let row = column + 1; row < n; row++)
-        if (Math.abs(work[row][column]) > Math.abs(work[pivot][column])) pivot = row;
-      if (Math.abs(work[pivot][column]) < 1e-10) return null;
-      [work[column],work[pivot]] = [work[pivot],work[column]];
-      const divisor = work[column][column];
-      for (let j = 0; j < 2 * n; j++) work[column][j] /= divisor;
-      for (let row = 0; row < n; row++) {
-        if (row === column) continue;
-        const factor = work[row][column];
-        for (let j = 0; j < 2 * n; j++) work[row][j] -= factor * work[column][j];
+  function prepareMahalanobis(vectors) {
+    if(!vectors.length||!vectors[0].length||vectors.length<=vectors[0].length)return null;
+    const p=vectors[0].length,n=vectors.length,params=[];
+    for(let j=0;j<p;j++){
+      const column=vectors.map(v=>v[j]);
+      let pre=1,origin=column[0],diff=column.map(v=>v-origin);
+      if(diff.some(v=>!Number.isFinite(v))){
+        pre=maxAbs(column);
+        origin=origin/pre;
+        diff=column.map(v=>v/pre-origin);
       }
+      const scale=maxAbs(diff);
+      if(!scale)return null;
+      params.push([pre,origin,scale]);
     }
-    return work.map(row => row.slice(n));
-  }
-
-  function covarianceInverse(vectors) {
-    const dimensions = vectors[0].length;
-    if (vectors.length <= dimensions) return null;
-    const averages = Array.from({length:dimensions},(_,j) =>
-      sum(vectors.map(row => row[j])) / vectors.length);
-    const covariance = Array.from({length:dimensions},(_,i) =>
-      Array.from({length:dimensions},(_,j) =>
-        sum(vectors.map(row => (row[i] - averages[i]) * (row[j] - averages[j]))) / vectors.length));
-    return invert(covariance);
+    const transform=v=>params.map(([pre,origin,scale],j)=>(v[j]/pre-origin)/scale);
+    const rows=vectors.map(transform);
+    const means=Array.from({length:p},(_,j)=>sum(rows.map(r=>r[j]))/n);
+    const cov=means.map((_,i)=>means.map((__,j)=>
+      sum(rows.map(r=>(r[i]-means[i])*(r[j]-means[j])))/n));
+    const tol=1e-10*cov.reduce((m,r)=>Math.max(m,maxAbs(r)),0);
+    const L=Array.from({length:p},()=>Array(p).fill(0));
+    for(let i=0;i<p;i++)for(let j=0;j<=i;j++){
+      let residual=cov[i][j];
+      for(let k=0;k<j;k++)residual-=L[i][k]*L[j][k];
+      if(i===j){
+        if(!(residual>tol))return null;
+        L[i][j]=Math.sqrt(residual);
+      }else L[i][j]=residual/L[j][j];
+    }
+    return {transform,L};
   }
 
   function closure(vector) {
@@ -120,8 +122,8 @@
   }
 
   function distanceFunction(id,vectors) {
-    const inverse = id === "mahalanobis" ? covarianceInverse(vectors) : null;
-    if (id === "mahalanobis" && !inverse) return null;
+    const prepared = id === "mahalanobis" ? prepareMahalanobis(vectors) : null;
+    if (id === "mahalanobis" && !prepared) return null;
     return (a,b) => {
       if (id === "manhattan") return sum(a.map((value,i) => Math.abs(value - b[i])));
       if (id === "euclidean" || id === "pointwise")
@@ -129,9 +131,13 @@
       if (id === "chebyshev") return Math.max(...a.map((value,i) => Math.abs(value - b[i])));
       if (id === "minkowski") return sum(a.map((value,i) => Math.abs(value - b[i]) ** 3)) ** (1 / 3);
       if (id === "mahalanobis") {
-        const difference = a.map((value,i) => value - b[i]);
-        const transformed = inverse.map(row => dot(row,difference));
-        return Math.sqrt(Math.max(0,dot(difference,transformed)));
+        const x=prepared.transform(a),y=prepared.transform(b),L=prepared.L,z=[];
+        for(let i=0;i<x.length;i++){
+          let residual=x[i]-y[i];
+          for(let k=0;k<i;k++)residual-=L[i][k]*z[k];
+          z.push(residual/L[i][i]);
+        }
+        return Math.sqrt(dot(z,z));
       }
       if (id === "canberra") return sum(a.map((value,i) => {
         const denominator = Math.abs(value) + Math.abs(b[i]);
@@ -333,21 +339,7 @@
 
   // Solo fallback: filtro preliminare sui dati grezzi, come nel nucleo Python.
   function fullScatterRank(vectors,p) {
-    if(vectors.length<=p)return false;
-    const means=Array.from({length:p},(_,j)=>vectors.reduce((s,v)=>s+v[j],0)/vectors.length);
-    const A=means.map((_,i)=>means.map((__,j)=>vectors.reduce((s,v)=>s+(v[i]-means[i])*(v[j]-means[j]),0)));
-    let rank=0;
-    for(let j=0;j<p;j++){
-      let pivot=rank;
-      for(let i=rank+1;i<p;i++)if(Math.abs(A[i][j])>Math.abs(A[pivot][j]))pivot=i;
-      if(Math.abs(A[pivot][j])<1e-8)continue;
-      [A[rank],A[pivot]]=[A[pivot],A[rank]];
-      const value=A[rank][j];
-      for(let k=j;k<p;k++)A[rank][k]/=value;
-      for(let i=rank+1;i<p;i++){const factor=A[i][j];for(let k=j;k<p;k++)A[i][k]-=factor*A[rank][k];}
-      rank++;
-    }
-    return rank===p;
+    return !!prepareMahalanobis(vectors);
   }
   function filterDemoMeasures({vectors,candidateMeasures,dimension:p,binary=false}) {
     if(!Number.isInteger(p)||p<1||vectors.some(v=>v.length!==p||v.some(x=>typeof x!=="number"||!Number.isFinite(x))))
