@@ -294,12 +294,17 @@
     $("papila-next").disabled = selected.size !== 2;
   });
   $("papila-skip").addEventListener("click", render);
-  $("papila-next").addEventListener("click", () => {
+  $("papila-next").addEventListener("click", async () => {
     if (selected.size !== 2) return;
     answers.push({step:step+1,candidates:current.map(row => row._learningId),chosen:[...selected].map(Number),excluded:current.find(row => !selected.has(String(row._learningId)))._learningId});
     step++;
     if (step < 10) return render();
     $("papila-comparison").hidden = true; $("papila-completion").hidden = false;
+    $("papila-result").textContent = "Calcolo del risultato…";
+    delete $("papila-result").dataset.motore;
+    $("papila-weights").replaceChildren();
+    $("papila-ranking").hidden = true;
+    $("papila-restart").disabled = true;
     try {
       const blocks = chosenGroups.map(group => {
         const columns = group.columns.map(key => {
@@ -322,7 +327,8 @@
         });
         return {id:group.name,label:group.name,candidateMeasures:group.candidates,vectors:rows.map((_,i) => columns.map(column => column[i]))};
       });
-      const result = window.LearningTrainer.train({rowIds:rows.map(row => row._learningId),blocks,answers});
+      const {risultato:result,motore} = await window.LearningPython.train({rowIds:rows.map(row => row._learningId),blocks,answers});
+      $("papila-result").dataset.motore = motore;
       $("papila-result").textContent = "La distanza rispetta " + result.respected + " delle " + result.total + " scelte.";
       $("papila-weights").innerHTML = result.blocks.map(block => '<tr><th scope="row">' + escape(block.label) + ' · ' + escape(block.measureLabel) + '</th><td>' + (100 * block.weight).toFixed(1) + '%</td></tr>').join("");
       $("papila-reference").innerHTML = rows.map((row,index) => '<option value="' + index + '">' + escape(row.patient_id) + '</option>').join("");
@@ -355,6 +361,7 @@
       $("papila-ranking").hidden = false;
       showRanking();
     } catch (error) { $("papila-result").textContent = error.message; $("papila-weights").innerHTML = ""; $("papila-ranking").hidden = true; }
+    finally { $("papila-restart").disabled = false; }
   });
   $("papila-restart").addEventListener("click", () => { $("papila-setup").hidden = false; $("papila-completion").hidden = true; setup(); });
   $("papila-nearest").addEventListener("click", event => {
