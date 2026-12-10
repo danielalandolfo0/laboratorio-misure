@@ -183,6 +183,46 @@ una coppia senza alcun contributo valido blocca la matrice finale.
   non modifica le altre misure del blocco. Non si introduce ridge
   né pseudoinversa. La soglia è numerica, non un test esatto di rango.
 
+## Revisione dell'ottimizzatore e punto di arresto
+
+Il metodo del sottogradiente proiettato è mantenuto per compatibilità con
+la versione collaudata. Per misure fissate e m>0 il problema è
+equivalentemente un programma quadratico convesso:
+
+\[
+\min_{w,\xi}\quad \frac1m\sum_k\xi_k+
+\lambda\|w-u\|_2^2,
+\qquad w\in\Delta_b,\quad
+\xi_k\ge0,\quad \xi_k\ge\gamma+w^T\Delta_k.
+\]
+
+Questa formulazione suggerisce un futuro risolutore QP (LP se lambda=0),
+ma non è l'algoritmo adottato nella versione corrente.
+
+Per due blocchi si pone w=(t,1-t), t in [0,1]. L'obiettivo è
+quadratico a tratti; i punti angolosi sono gli zeri degli argomenti
+delle hinge. Il minimo si trova esaminando estremi, punti angolosi e
+punti stazionari nei tratti. Il test indipendente
+`test_minimi_analitici_due_blocchi` usa questo oracolo su sei problemi
+e verifica un gap in valore inferiore a 4e-4 per ciascuno, non una
+garanzia generale.
+
+Esempio: delta=(-1,1), gamma=.05, lambda=.01.
+Il minimo esatto è in t=.525, con F=.0000125. L'algoritmo
+storico restituisce circa t=.633788, F=.000357984. Un gap piccolo
+in valore non implica pesi vicini: in questo esempio il peso è
+sensibilmente diverso. Non dichiarare quindi ottimalità dei pesi.
+Si lascia l'eventuale sostituzione del risolutore a una fase separata,
+da valutare con il professore.
+
+La migrazione dei motori attivi, l'unificazione principale e le
+correzioni numeriche sopra descritte costituiscono il punto di
+arresto della revisione. Il vecchio `js/metric-learning.js` è
+conservato come riferimento storico; le pagine demo caricano
+`metric-learning-python-fallback.js` come fallback, non il vecchio
+trainer. Non si presume una verifica formale di tutti i requisiti
+del documento teorico.
+
 ## Limiti aperti (non corretti dal refactoring)
 
 - Le soglie assolute/relative di rango, inversione e Cholesky

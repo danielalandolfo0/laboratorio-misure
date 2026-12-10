@@ -1,7 +1,8 @@
 """Nucleo matematico dell'apprendimento della dissimilarità.
 
-Prima fase: loss e ottimizzazione dei pesi, a parità di modello e
-algoritmo con js/metric-learning.js. Non contiene logica di interfaccia.
+Motore Python attivo: loss, ottimizzazione dei pesi e matrici candidate.
+Il fallback corrente è js/metric-learning-python-fallback.js.
+Non contiene logica di interfaccia.
 """
 import math
 from time import perf_counter
