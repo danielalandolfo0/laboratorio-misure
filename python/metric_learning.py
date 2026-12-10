@@ -227,8 +227,8 @@ def funzione_dissimilarita(misura, vettori):
     """Costruisce la dissimilarità sul blocco, o None se non calcolabile.
 
     Per Mahalanobis l'inversa è stimata una sola volta sull'intero blocco.
-    Le soglie numeriche e le convenzioni sui vettori nulli sono mantenute
-    identiche al trainer originario.
+    Le convenzioni sui vettori nulli sono mantenute; per coseno e
+    correlazione le soglie scelgono la strategia numerica, non il dominio.
     """
     inversa = inversa_covarianza(vettori) if misura == "mahalanobis" else None
     if misura == "mahalanobis" and inversa is None:

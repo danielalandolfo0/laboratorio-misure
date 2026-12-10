@@ -560,7 +560,7 @@ class TestApprendimento(unittest.TestCase):
                     self.assertAlmostEqual(r,s,places=14)
         self.assertAlmostEqual(base.coseno_stabile([1e-200,0.],[1e-200,0.]),1.)
         self.assertAlmostEqual(csv.coseno_stabile([1e-200,0.],[1e-200,0.]),1.)
-        self.assertIsNone(demo._correlazione([0.,1e-8],[0.,1e-8]))
+        self.assertAlmostEqual(demo._correlazione([0.,1e-8],[0.,1e-8]),1.)
         self.assertAlmostEqual(base.coefficiente_pearson([0.,1e-8],[0.,1e-8]),1.)
         self.assertIsNone(base.coseno_stabile([0.,0.],[1.,2.]))
         rx,ry = base.ranghi_medi([1,1,3]),base.ranghi_medi([2,1,3])
@@ -753,6 +753,35 @@ process.stdout.write(JSON.stringify(sandbox.window.rankRows(ids,(i,j)=>D[i][j]))
         esito=subprocess.run(["node","-e",script],input=json.dumps([D,ids]),
                              text=True,capture_output=True,check=True)
         self.assertEqual(json.loads(esito.stdout),atteso)
+
+    def test_ammissibilita_correlazioni_scale(self):
+        import metric_learning as demo
+        from itertools import product
+        casi = []
+        for scala in (5e-324,1e-200,1e-8,1.,1e200,1e308):
+            vettori = [[scala,0.],[0.,scala],[-scala,0.]]
+            misure = ["cosine","correlation"]
+            self.assertEqual(demo.filtra_misure_demo(vettori,misure,2),misure)
+            for m in misure:
+                D = demo.matrice_normalizzata(vettori,m)
+                self.assertIsNotNone(D)
+                atteso = ([[0.,.5,1.],[.5,0.,.5],[1.,.5,0.]] if m=="cosine"
+                          else [[0.,1.,1.],[1.,0.,0.],[1.,0.,0.]])
+                for a,b in zip(D,atteso):
+                    self.assertVettore(a,b)
+                casi.append(("normalizedMatrix",[vettori,m]))
+        self.assertAlmostEqual(demo._correlazione([1e16,1e16+2],[0.,1.]),1.)
+        self.assertAlmostEqual(demo._correlazione([-1e308,1e308],[0.,1.]),1.)
+        self.assertIsNone(demo._correlazione([1e308]*3,[1.,2.,3.]))
+        self.assertIsNone(demo.matrice_normalizzata([[0.,0.],[1.,2.]],"cosine"))
+        self.assertIsNone(demo.matrice_normalizzata([[1.,1.],[1.,2.]],"correlation"))
+        esito=subprocess.run(["node","-e",SCRIPT],cwd=ROOT,input=json.dumps(casi),
+                             text=True,capture_output=True,check=True)
+        for (_,args), js in zip(casi,json.loads(esito.stdout)):
+            D=demo.matrice_normalizzata(*args)
+            self.assertIsNotNone(js)
+            for a,b in zip(D,js):
+                self.assertVettore(a,b)
 
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),

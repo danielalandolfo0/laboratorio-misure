@@ -52,13 +52,50 @@
     return total > 0 ? vector.map(value => value / total) : null;
   }
 
+  function maxAbs(v) {
+    return v.reduce((m,x)=>Math.max(m,Math.abs(x)),0);
+  }
+  function scaledCosine(x,y) {
+    const sx=maxAbs(x),sy=maxAbs(y);
+    if (!sx || !sy) return null;
+    const a=x.map(v=>v/sx), b=y.map(v=>v/sy);
+    return dot(a,b)/Math.sqrt(dot(a,a)*dot(b,b));
+  }
+  function cosine(a,b) {
+    const den=Math.sqrt(dot(a,a)*dot(b,b));
+    if(Number.isFinite(den)&&den>1e-12){
+      const r=dot(a,b)/den;
+      if(Number.isFinite(r))return r;
+    }
+    return scaledCosine(a,b);
+  }
+  function centerScaled(v) {
+    const origin=v[0];
+    let d=v.map(x=>x-origin);
+    if(d.some(x=>!Number.isFinite(x))){
+      const scale=maxAbs(v);
+      d=v.map(x=>x/scale-origin/scale);
+    }
+    const scale=maxAbs(d);
+    if(!scale)return d;
+    d=d.map(x=>x/scale);
+    const mean=sum(d)/d.length;
+    return d.map(x=>x-mean);
+  }
   function correlation(a,b) {
+    if(a.every(v=>v===a[0])||b.every(v=>v===b[0]))return null;
     const averageA = sum(a) / a.length;
     const averageB = sum(b) / b.length;
     const centeredA = a.map(value => value - averageA);
     const centeredB = b.map(value => value - averageB);
-    const denominator = Math.sqrt(dot(centeredA,centeredA) * dot(centeredB,centeredB));
-    return denominator > 1e-12 ? dot(centeredA,centeredB) / denominator : null;
+    const den=Math.sqrt(dot(centeredA,centeredA)*dot(centeredB,centeredB));
+    if(Number.isFinite(den)&&den>1e-12
+        &&maxAbs(centeredA)>1e-6*maxAbs(a)
+        &&maxAbs(centeredB)>1e-6*maxAbs(b)){
+      const r=dot(centeredA,centeredB)/den;
+      if(Number.isFinite(r))return r;
+    }
+    return scaledCosine(centerScaled(a),centerScaled(b));
   }
 
   function dtwDistance(a,b) {
@@ -127,8 +164,8 @@
         return Math.sqrt(sum(x.map((value,i) => (value - y[i]) ** 2)));
       }
       if (id === "cosine") {
-        const denominator = Math.sqrt(dot(a,a) * dot(b,b));
-        return denominator > 1e-12 ? 1 - Math.max(-1,Math.min(1,dot(a,b) / denominator)) : null;
+        const value = cosine(a,b);
+        return value === null ? null : 1 - Math.max(-1,Math.min(1,value));
       }
       if (id === "correlation") {
         const value = correlation(a,b);
