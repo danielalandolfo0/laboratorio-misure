@@ -461,6 +461,34 @@ class TestApprendimento(unittest.TestCase):
             self.assertEqual((csv.statistiche(valori)["media"],csv.statistiche(valori)["deviazione"]),(mu,sigma))
             self.assertEqual(demo.parametri_riscalamento(valori,"zscore"),base.media_dev_std(valori,demo._somma))
 
+    def test_primitive_distanze_numeriche(self):
+        import matematica_base as base
+        import preprocessing as csv
+        import misure as calcolatore
+        self.assertIs(calcolatore._norma_pesata_stabile,base.norma_pesata_logaritmica)
+        for modulo in (csv,calcolatore):
+            self.assertIs(modulo.contributi_canberra,base.contributi_canberra)
+            self.assertIs(modulo.rapporto_bray_curtis,base.rapporto_bray_curtis)
+        for x,y in (([0.,2.,4.],[0.,3.,1.]),([1e308,1e308],[0.,1e308]),
+                    ([1e-300,3e-300],[2e-300,1e-300])):
+            for m in ("canberra","bray_curtis"):
+                a=calcolatore.calcola_altre_numeriche(m,x,y)["valore"]
+                b=csv._distanza_numerica(x,y,m,{})
+                self.assertEqual(a,b)
+        self.assertEqual(base.contributi_canberra([0.,-2.],[0.,2.]),[0.,1.])
+        self.assertIsNone(base.rapporto_bray_curtis([0.],[0.]))
+        self.assertIsNone(calcolatore.calcola_altre_numeriche("bray_curtis",[0.],[0.])["valore"])
+        self.assertIsNone(csv._distanza_numerica([0.],[0.],"bray_curtis",{}))
+        self.assertEqual(csv._distanza_numerica([0.],[0.],"bray_curtis",{"doppioZero":"zero"}),0.)
+        for scarti in ([3.,4.],[1e150,1e-150],[1e-200,2e-200],[0.,0.]):
+            for q in (1.,2.,3.,10.):
+                pesi=[2.,3.]
+                a=base.norma_pesata_logaritmica(scarti,q,pesi)
+                self.assertEqual(a,csv._norma_minkowski_stabile(scarti,q,pesi))
+                self.assertEqual(a,calcolatore.calcola_minkowski("weighted_minkowski",scarti,[0.,0.],{"q":q,"pesi":pesi})["valore"])
+        self.assertTrue(math.isinf(base.norma_pesata_logaritmica([1e308],1.,[10.])))
+        with self.assertRaises(ValueError):csv._norma_minkowski_stabile([1e308],1.,[10.])
+
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),
                      ([[1]],1,-1,.01), ([[1]],1,.05,-1)):

@@ -13,7 +13,8 @@ import math
 import re
 import sys
 from typing import Any
-from matematica_base import quantile_lineare as quantile, media_dev_std, ranghi_medi as _ranghi_medi
+from matematica_base import (quantile_lineare as quantile, media_dev_std, ranghi_medi as _ranghi_medi,
+                             norma_pesata_logaritmica, contributi_canberra, rapporto_bray_curtis)
 
 
 MANCANTI = {"", "na", "n/a", "null", "?"}
@@ -5263,22 +5264,7 @@ def _norma_minkowski_stabile(
         raise ValueError("Occorre un peso finito e strettamente positivo per coordinata.")
     if any(not math.isfinite(d) or d < 0 for d in scarti):
         raise ValueError("Gli scarti numerici devono essere finiti e non negativi.")
-    massimo = max(scarti, default=0.0)
-    if massimo == 0:
-        return 0.0
-    log_termini = [
-        math.log(w) + q * (math.log(d) - math.log(massimo))
-        for w, d in zip(pesi, scarti) if d > 0
-    ]
-    massimo_log = max(log_termini)
-    log_somma = massimo_log + math.log(
-        math.fsum(math.exp(valore - massimo_log) for valore in log_termini)
-    )
-    # Evita overflow di d**q, di w*d**q e anche della loro somma.
-    log_risultato = math.log(massimo) + log_somma / q
-    if log_risultato > math.log(sys.float_info.max):
-        raise ValueError("La distanza pesata supera l'intervallo numerico rappresentabile.")
-    risultato = math.exp(log_risultato)
+    risultato = norma_pesata_logaritmica(scarti,q,pesi)
     if not math.isfinite(risultato):
         raise ValueError("La distanza pesata supera l'intervallo numerico rappresentabile.")
     return risultato
@@ -5347,30 +5333,12 @@ def _distanza_numerica(
             z.append(residuo / cholesky_covarianza[i][i])
         return math.sqrt(sum(valore**2 for valore in z))
     if id_misura == "canberra":
-        # Ogni termine e' omogeneo di grado zero: a una scala
-        # individuale evita l'inf/inf per a e b molto grandi.
-        termini = []
-        for a, b in zip(x, y):
-            scala = max(abs(a), abs(b))
-            if scala == 0:
-                termini.append(0.0)
-            else:
-                aa, bb = a / scala, b / scala
-                termini.append(abs(aa - bb) / (abs(aa) + abs(bb)))
-        return math.fsum(termini)
+        return math.fsum(contributi_canberra(x,y))
     if id_misura == "bray_curtis":
-        # Per vettori non negativi la stessa scala positiva su TUTTE
-        # le coordinate si semplifica nel rapporto. Consente somme
-        # originali > DBL_MAX pur con una distanza finita in [0,1].
-        scala = max((max(abs(a), abs(b)) for a, b in zip(x, y)), default=0.0)
-        if scala == 0:
-            # 0/0 non e' definito dalla formula originale.
-            return 0.0 if parametri.get("doppioZero") == "zero" else None
-        numeratore = math.fsum(abs(a / scala - b / scala) for a, b in zip(x, y))
-        denominatore = math.fsum((a / scala + b / scala) for a, b in zip(x, y))
-        if denominatore == 0:
-            raise ValueError("Il denominatore di Bray–Curtis non è positivo.")
-        return numeratore / denominatore
+        risultato = rapporto_bray_curtis(x,y)
+        if risultato is None and parametri.get("doppioZero") == "zero":
+            return 0.0
+        return risultato
     if id_misura == "chi_square":
         # Riscrive (a-b)^2/(a+b) come scala*diff_rel^2/somma_rel.
         # La radice si calcola PRIMA dell'accumulo della scala per

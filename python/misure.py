@@ -6,7 +6,8 @@ La gestione dei dati mancanti dei CSV resta nel motore di preprocessing.
 """
 import math
 from collections.abc import Sequence
-from matematica_base import ranghi_medi
+from matematica_base import (ranghi_medi, norma_pesata_logaritmica as _norma_pesata_stabile,
+                             contributi_canberra, rapporto_bray_curtis)
 
 
 def _numero_finito(valore):
@@ -138,32 +139,6 @@ def _potenza_non_negativa(base, q):
         return math.inf
 
 
-def _norma_pesata_stabile(scarti, q, pesi):
-    """Norma pesata senza normalizzare i pesi.
-
-    Riprende la formulazione logaritmica di preprocessing.py:
-    il massimo degli scarti è estratto prima di elevare a potenza.
-    """
-    massimo = max(scarti)
-    if massimo == 0:
-        return 0.0
-    if not math.isfinite(massimo):
-        return math.inf
-    log_massimo = math.log(massimo)
-    log_termini = [
-        math.log(w) + q * (math.log(d) - log_massimo)
-        for w, d in zip(pesi, scarti) if d > 0
-    ]
-    riferimento = max(log_termini)
-    log_somma = riferimento + math.log(
-        math.fsum(math.exp(t - riferimento) for t in log_termini)
-    )
-    try:
-        return math.exp(log_massimo + log_somma / q)
-    except OverflowError:
-        return math.inf
-
-
 def calcola_minkowski(tipo: str, x: Sequence, y: Sequence,
                        parametri: dict | None = None) -> dict:
     """Manhattan, Euclidea, Chebyshev, Minkowski e varianti pesate.
@@ -282,26 +257,16 @@ def calcola_altre_numeriche(tipo: str, x: Sequence, y: Sequence,
         contributi = [_potenza_non_negativa(v, 2) for v in z]
         valore = math.hypot(*z)
     elif tipo == "canberra":
-        contributi = []
-        for a, b in zip(x, y):
-            scala = max(abs(a), abs(b))
-            if scala == 0:
-                contributi.append(0.0)
-            else:
-                aa, bb = a / scala, b / scala
-                contributi.append(abs(aa - bb) / (abs(aa) + abs(bb)))
+        contributi = contributi_canberra(x,y)
         valore = math.fsum(contributi)
     elif tipo == "bray_curtis":
         if any(v < 0 for v in (*x, *y)):
             raise ValueError("Bray–Curtis richiede coordinate non negative.")
-        scala = max(*x, *y)
         contributi = scarti[:]
-        if scala == 0:
+        valore = rapporto_bray_curtis(x,y)
+        if valore is None:
             return {"definita": False, "valore": None, "contributi": contributi,
                     "messaggio": "Bray–Curtis non è definita per due vettori entrambi nulli."}
-        numeratore = math.fsum(abs(a / scala - b / scala) for a, b in zip(x, y))
-        denominatore = math.fsum(a / scala + b / scala for a, b in zip(x, y))
-        valore = numeratore / denominatore
     elif tipo == "chi_square":
         if any(v < 0 for v in (*x, *y)):
             raise ValueError("La distanza χ² simmetrica richiede coordinate non negative.")
