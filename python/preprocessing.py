@@ -16,7 +16,8 @@ from typing import Any
 from matematica_base import (quantile_lineare as quantile, media_dev_std, ranghi_medi as _ranghi_medi,
                              norma_pesata_logaritmica, contributi_canberra, rapporto_bray_curtis,
                              discordanza_simboli, levenshtein, damerau_levenshtein,
-                             kendall_conteggi, kendall_da_conteggi)
+                             kendall_conteggi, kendall_da_conteggi,
+                             coseno_diretto, pearson_diretto as _correlazione_pearson)
 
 
 MANCANTI = {"", "na", "n/a", "null", "?"}
@@ -5460,19 +5461,6 @@ def calcola_matrice_numerica(
     }
 
 
-def _correlazione_pearson(x: list[float], y: list[float]) -> float | None:
-    media_x = sum(x) / len(x)
-    media_y = sum(y) / len(y)
-    centrati_x = [valore - media_x for valore in x]
-    centrati_y = [valore - media_y for valore in y]
-    norma_x = math.sqrt(sum(valore**2 for valore in centrati_x))
-    norma_y = math.sqrt(sum(valore**2 for valore in centrati_y))
-    if norma_x == 0 or norma_y == 0:
-        return None
-    correlazione = sum(a * b for a, b in zip(centrati_x, centrati_y)) / (norma_x * norma_y)
-    return max(-1.0, min(1.0, correlazione))
-
-
 def _levenshtein_normalizzata(a: str, b: str) -> float:
     return levenshtein(a,b)/max(len(a),len(b)) if a or b else 0.0
 
@@ -5882,12 +5870,8 @@ def _distanza_specializzata(
             return None
         return math.hypot(*(a / norma_x - b / norma_y for a, b in zip(x, y)))
     if metodo == "Dissimilarità coseno":
-        norma_x = math.sqrt(sum(valore**2 for valore in x))
-        norma_y = math.sqrt(sum(valore**2 for valore in y))
-        if norma_x == 0 or norma_y == 0:
-            return None
-        coseno = sum(a * b for a, b in zip(x, y)) / (norma_x * norma_y)
-        return 1.0 - max(-1.0, min(1.0, coseno))
+        coseno = coseno_diretto(x, y)
+        return None if coseno is None else 1.0 - coseno
     if metodo == "Dissimilarità di Pearson":
         correlazione = _correlazione_pearson(x, y)
         return None if correlazione is None else 1.0 - correlazione

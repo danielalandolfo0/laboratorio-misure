@@ -9,7 +9,8 @@ from collections.abc import Sequence
 from matematica_base import (ranghi_medi, norma_pesata_logaritmica as _norma_pesata_stabile,
                              contributi_canberra, rapporto_bray_curtis,
                              discordanza_simboli, levenshtein, damerau_levenshtein,
-                             kendall_conteggi, kendall_da_conteggi)
+                             kendall_conteggi, kendall_da_conteggi,
+                             coseno_stabile as _coseno_stabile, coefficiente_pearson)
 
 
 def _numero_finito(valore):
@@ -301,38 +302,6 @@ def calcola_altre_numeriche_json(tipo: str, x_json: str, y_json: str,
 
 
 # Similarità e correlazioni: non si trasformano implicitamente in distanze.
-def _coseno_stabile(x, y):
-    """Normalizza le direzioni prima del prodotto scalare."""
-    sx, sy = max(map(abs, x)), max(map(abs, y))
-    if sx == 0 or sy == 0:
-        return None
-    a, b = [v / sx for v in x], [v / sy for v in y]
-    na, nb = math.hypot(*a), math.hypot(*b)
-    valore = math.fsum((u / na) * (v / nb) for u, v in zip(a, b))
-    return max(-1.0, min(1.0, valore))
-
-
-def _centra_stabile(vettore):
-    """Profilo centrato, a meno di un fattore strettamente positivo."""
-    origine = vettore[0]
-    scarti = [v - origine for v in vettore]
-    # Evita overflow nella sottrazione di coordinate di segno opposto.
-    if any(not math.isfinite(v) for v in scarti):
-        scala = max(map(abs, vettore))
-        scarti = [v / scala - origine / scala for v in vettore]
-    scala = max(map(abs, scarti))
-    if scala == 0:
-        return scarti
-    scarti = [v / scala for v in scarti]
-    media = math.fsum(scarti) / len(scarti)
-    return [v - media for v in scarti]
-
-
-def coefficiente_pearson(x, y):
-    """Pearson come coseno dei profili centrati; None se costanti."""
-    return _coseno_stabile(_centra_stabile(x), _centra_stabile(y))
-
-
 def calcola_correlazione(tipo: str, x: Sequence, y: Sequence,
                          parametri: dict | None = None) -> dict:
     """Coseno, Pearson, Spearman e Kendall tau-b, con dettagli per la UI."""

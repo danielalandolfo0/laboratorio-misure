@@ -6,7 +6,8 @@ algoritmo con js/metric-learning.js. Non contiene logica di interfaccia.
 import math
 from time import perf_counter
 from collections.abc import Sequence
-from matematica_base import quantile_lineare, media_dev_std
+from matematica_base import (quantile_lineare, media_dev_std,
+                             coseno_sequenziale, pearson_sequenziale)
 
 GAMMA = 0.05
 LAMBDA = 0.01
@@ -222,10 +223,7 @@ def _clr(v):
 
 
 def _correlazione(a, b):
-    ma, mb = _somma(a) / len(a), _somma(b) / len(b)
-    x, y = [v - ma for v in a], [v - mb for v in b]
-    den = math.sqrt(_prodotto_scalare(x, x) * _prodotto_scalare(y, y))
-    return _prodotto_scalare(x, y) / den if den > 1e-12 else None
+    return pearson_sequenziale(a, b, _somma, _prodotto_scalare)
 
 
 def distanza_dtw(a, b):
@@ -311,8 +309,8 @@ def funzione_dissimilarita(misura, vettori):
                 return None
             return math.sqrt(_somma((x-y)**2 for x,y in zip(_clr(a),_clr(b))))
         if misura == "cosine":
-            den = math.sqrt(_prodotto_scalare(a,a)*_prodotto_scalare(b,b))
-            return 1-max(-1,min(1,_prodotto_scalare(a,b)/den)) if den > 1e-12 else None
+            r = coseno_sequenziale(a, b, _prodotto_scalare)
+            return 1-max(-1,min(1,r)) if r is not None else None
         if misura == "correlation":
             r = _correlazione(a,b)
             return 1-max(-1,min(1,r)) if r is not None else None
