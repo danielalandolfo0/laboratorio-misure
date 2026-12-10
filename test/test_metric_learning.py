@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT / "python"))
 from metric_learning import (funzione_obiettivo, proiezione_simplesso,
                              sottogradiente, ottimizza_pesi, matrice_normalizzata,
                              matrice_categoriale, vincoli_coerenti, apprendi,
-                             apprendi_json, matrice_ranghi)
+                             apprendi_json, matrice_ranghi, _obiettivo, _sottogradiente)
 
 # Espone le funzioni private soltanto nella VM di test, senza modificare
 # il codice di produzione o ricopiare le formule in JavaScript.
@@ -203,16 +203,17 @@ class TestApprendimento(unittest.TestCase):
         self.assertFalse(json.loads(apprendi_json(json.dumps({**casi[0],"answers":[]})))["ok"])
 
     def test_ottimizzazione_risultati_identici(self):
-        # Riferimento: algoritmo precedente, usando le funzioni matematiche
-        # pubbliche. Stesso ordine delle operazioni, stessi iterati.
+        # Riferimento: ciclo precedente, senza validazioni aggiuntive per
+        # loss e gradiente. Usa il prodotto scalare già accelerato, per
+        # una stima prudente del guadagno del solo riuso dei margini.
         def precedente(deltas, n, gamma, lambda_):
             w = [1/n]*n
-            best, minimo = w[:], funzione_obiettivo(w,deltas,gamma,lambda_)
+            best, minimo = w[:], _obiettivo(w,deltas,gamma,lambda_)
             for t in range(1800):
-                g = sottogradiente(w,deltas,gamma,lambda_)
+                g = _sottogradiente(w,deltas,gamma,lambda_)
                 eta = .18/math.sqrt(t+1)
                 w = proiezione_simplesso([v-eta*x for v,x in zip(w,g)])
-                L = funzione_obiettivo(w,deltas,gamma,lambda_)
+                L = _obiettivo(w,deltas,gamma,lambda_)
                 if L < minimo:
                     best, minimo = w[:], L
             return {"weights":best,"objective":minimo}
