@@ -23,6 +23,8 @@ jobs:
         run: |
           python3 -m http.server 8765 --bind 127.0.0.1 > /tmp/laboratorio-http.log 2>&1 &
           echo $! > /tmp/laboratorio-http.pid
+      - name: Verifica calcolatore binario Python in Chromium
+        run: node test/test-browser-misure-binarie.cjs
       - name: Verifica PAPILA e Linnerud in Chromium
         run: node test/test-browser-papila.cjs
       - name: Esegui le interazioni generali in Chromium

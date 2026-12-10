@@ -379,9 +379,23 @@ async function mobile(browser){
     await omit(page,2);
     await page.locator("#confirm-selection-phase").click();
     assert.equal(await page.locator("#prepare-comparison-plan").isVisible(),true);
+    // Le domande sono mostrate una alla volta. Seguiamo la navigazione
+    // effettivamente disponibile all'utente, anche per risposte opzionali.
     const answer=async(id,value)=>{
       const input=page.locator('[data-answer="'+id+'"]');
-      if(await input.count())await input.selectOption(value);
+      await input.waitFor({state:"attached"});
+      const avanti=page.locator("#question-focus-next");
+      const indietro=page.locator("#question-focus-previous");
+      const limite=await page.locator("#adaptive-questions .question-item").count();
+      // Torna alla prima scheda solo se la domanda richiesta non è visibile:
+      // la ricostruzione del questionario può saltare alle decisioni necessarie.
+      if(!await input.isVisible()){
+        for(let i=0;i<limite && await indietro.isEnabled();i++) await indietro.click();
+        for(let i=0;i<limite && !await input.isVisible() && await avanti.isEnabled();i++) await avanti.click();
+      }
+      assert.equal(await input.isVisible(),true,"Domanda non raggiungibile: "+id);
+      await input.selectOption(value);
+      assert.equal(await input.inputValue(),value);
     };
     await answer("confrontoQuantitativo","assoluto");
     await answer("dipendenzaCoordinate","no");
