@@ -149,13 +149,21 @@ def ottimizza_pesi(deltas: Sequence[Sequence[float]], dimensione: int,
 
     h = margini(pesi)
     minimo = valore(pesi, h)
+    cache_attivi = {}
     for passo in _PASSI:
-        # Riusa gli stessi margini della loss precedente per il sottogradiente.
-        gradiente = [0.0] * dimensione
-        for v, delta_medio in zip(h, medie_delta):
-            if v > 0:
+        # La parte hinge è costante a parità di insieme dei vincoli attivi.
+        # Chiave esatta; mantieni l'ordine originale delle somme.
+        attivi = tuple(k for k, v in enumerate(h) if v > 0)
+        base = cache_attivi.get(attivi)
+        if base is None:
+            base = [0.0] * dimensione
+            for k in attivi:
                 for r in range(dimensione):
-                    gradiente[r] += delta_medio[r]
+                    base[r] += medie_delta[k][r]
+            # Limite locale per contenere la memoria su problemi grandi.
+            if len(cache_attivi) < 128:
+                cache_attivi[attivi] = base
+        gradiente = base[:]
         for r in range(dimensione):
             gradiente[r] += 2 * lambda_ * (pesi[r] - uniforme)
         pesi = _proietta([w - passo * g for w, g in zip(pesi, gradiente)])
