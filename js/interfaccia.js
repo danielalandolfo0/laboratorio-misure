@@ -324,7 +324,8 @@
       const calcolaPython = tipoDati === "binary" ? window.Preprocessing?.calcolaBinaria
         : minkowski ? window.Preprocessing?.calcolaMinkowski
         : altreNumeriche ? window.Preprocessing?.calcolaAltreNumeriche
-        : correlazione ? window.Preprocessing?.calcolaCorrelazione : null;
+        : correlazione ? window.Preprocessing?.calcolaCorrelazione
+        : tipoDati === "string" ? window.Preprocessing?.calcolaStringa : null;
       if (calcolaPython) {
         aggiornaTesti(parametri);
         $("result").textContent = "Calcolo…";
@@ -338,6 +339,7 @@
           // non per errori matematici o dati non validi.
           if (!errore.motoreNonDisponibile) throw errore;
           risultato = tipoDati === "binary" ? M.calcolaBinaria(tipo, x, y, parametri)
+            : tipoDati === "string" ? M.calcolaStringa(tipo, x, y)
             : M.calcolaNumerica(tipo, x, y, parametri);
         }
       } else {

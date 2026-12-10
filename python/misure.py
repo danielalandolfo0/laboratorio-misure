@@ -437,3 +437,98 @@ def calcola_correlazione(tipo: str, x: Sequence, y: Sequence,
 def calcola_correlazione_json(tipo: str, x_json: str, y_json: str,
                               parametri_json: str) -> str:
     return _risultato_numerico_json(calcola_correlazione, tipo, x_json, y_json, parametri_json)
+
+
+# Stringhe: un simbolo per punto di codice Unicode, come Array.from in JS.
+def _simboli(testo):
+    if isinstance(testo, str):
+        return list(testo)
+    if isinstance(testo, (list, tuple)) and all(isinstance(s, str) for s in testo):
+        return list(testo)
+    raise ValueError("Le stringhe devono essere sequenze di simboli.")
+
+
+def matrice_levenshtein(x, y):
+    """D[i][j]: distanza di edit tra i prefissi di lunghezza i e j."""
+    x, y = _simboli(x), _simboli(y)
+    n, m = len(x), len(y)
+    D = [[0] * (m + 1) for _ in range(n + 1)]
+    D[0] = list(range(m + 1))
+    for i in range(1, n + 1):
+        D[i][0] = i
+        for j in range(1, m + 1):
+            D[i][j] = min(D[i - 1][j] + 1, D[i][j - 1] + 1,
+                          D[i - 1][j - 1] + (x[i - 1] != y[j - 1]))
+    return D
+
+
+def matrice_damerau_levenshtein(x, y):
+    """Versione completa, non Optimal String Alignment; costi unitari."""
+    x, y = _simboli(x), _simboli(y)
+    n, m = len(x), len(y)
+    infinito = n + m
+    H = [[0] * (m + 2) for _ in range(n + 2)]
+    H[0][0] = infinito
+    for i in range(n + 1):
+        H[i + 1][0], H[i + 1][1] = infinito, i
+    for j in range(m + 1):
+        H[0][j + 1], H[1][j + 1] = infinito, j
+    ultima_riga = {}
+    for i in range(1, n + 1):
+        ultima_colonna = 0
+        for j in range(1, m + 1):
+            i1, j1 = ultima_riga.get(y[j - 1], 0), ultima_colonna
+            costo = int(x[i - 1] != y[j - 1])
+            if costo == 0:
+                ultima_colonna = j
+            H[i + 1][j + 1] = min(
+                H[i][j] + costo,
+                H[i + 1][j] + 1,
+                H[i][j + 1] + 1,
+                H[i1][j1] + (i - i1 - 1) + 1 + (j - j1 - 1),
+            )
+        ultima_riga[x[i - 1]] = i
+    return {"valore": H[n + 1][m + 1], "matrice": [r[1:] for r in H[1:]]}
+
+
+def calcola_stringa(tipo: str, testo_x, testo_y, parametri=None) -> dict:
+    """Distanze di Hamming e di edit, con i dettagli per la visualizzazione."""
+    x, y = _simboli(testo_x), _simboli(testo_y)
+    n, m = len(x), len(y)
+    dettagli = {"simboliX": x, "simboliY": y}
+    if tipo in ("string_hamming", "string_hamming_normalized"):
+        if n != m:
+            raise ValueError("La distanza di Hamming richiede stringhe della stessa lunghezza.")
+        if tipo == "string_hamming_normalized" and n == 0:
+            raise ValueError("La Hamming normalizzata non è definita per due stringhe vuote.")
+        confronti = [{"simboloX": a, "simboloY": b, "diverso": a != b}
+                     for a, b in zip(x, y)]
+        distanza = sum(c["diverso"] for c in confronti)
+        valore = distanza / n if tipo == "string_hamming_normalized" else distanza
+        dettagli["confronti"] = confronti
+    elif tipo in ("levenshtein", "levenshtein_normalized"):
+        if tipo == "levenshtein_normalized" and max(n, m) == 0:
+            raise ValueError("La Levenshtein normalizzata non è definita per due stringhe vuote.")
+        matrice = matrice_levenshtein(x, y)
+        distanza = matrice[n][m]
+        valore = distanza / max(n, m) if tipo == "levenshtein_normalized" else distanza
+        dettagli["matrice"] = matrice
+    elif tipo == "damerau_levenshtein":
+        risultato = matrice_damerau_levenshtein(x, y)
+        valore = risultato["valore"]
+        dettagli["matrice"] = risultato["matrice"]
+    else:
+        raise ValueError("Misura per stringhe non riconosciuta.")
+    return {"definita": True, "valore": valore, "distanza": valore, **dettagli}
+
+
+def calcola_stringa_json(tipo: str, x_json: str, y_json: str,
+                         parametri_json: str) -> str:
+    """Interfaccia per Pyodide; i simboli sono trasmessi senza normalizzazione."""
+    import json
+    try:
+        risultato = calcola_stringa(tipo, json.loads(x_json), json.loads(y_json),
+                                    json.loads(parametri_json))
+        return json.dumps({"ok": True, "risultato": risultato}, allow_nan=False)
+    except (ValueError, TypeError, OverflowError) as errore:
+        return json.dumps({"ok": False, "errore": str(errore)})

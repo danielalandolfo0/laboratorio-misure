@@ -34,10 +34,39 @@ async function risultato(page, motore, valore) {
       await page.waitForFunction(() => document.getElementById("result").textContent === "Calcolo…");
       await page.locator("#data-type").selectOption("string");
       await page.locator("#measure").selectOption("string_hamming");
-      await risultato(page, "javascript", "2");
+      await page.waitForFunction(() => document.getElementById("result").textContent === "Calcolo…");
     } finally {
       sblocca();
     }
+    await risultato(page, "python", "2");
+    // Una risposta binaria tardiva non può sovrascrivere l'ultimo calcolo.
+    await page.evaluate(() => {
+      const originale = window.Preprocessing.calcolaBinaria;
+      let sbloccaBinaria;
+      const attesaBinaria = new Promise(resolve => { sbloccaBinaria = resolve; });
+      window.sbloccaBinaria = sbloccaBinaria;
+      window.Preprocessing.calcolaBinaria = async (...args) => {
+        await attesaBinaria;
+        return originale(...args);
+      };
+      window.ripristinaBinaria = () => { window.Preprocessing.calcolaBinaria = originale; };
+    });
+    try {
+      await page.locator("#data-type").selectOption("binary");
+      await page.locator("#measure").selectOption("jaccard");
+      await page.locator("#data-type").selectOption("string");
+      await page.locator("#measure").selectOption("string_hamming");
+      await risultato(page, "python", "2");
+    } finally {
+      await page.evaluate(async () => {
+        window.sbloccaBinaria();
+        window.ripristinaBinaria();
+        // Il prossimo task viene eseguito dopo le microtask dei calcoli pendenti.
+        await new Promise(resolve => setTimeout(resolve, 0));
+      });
+    }
+    assert.equal(await page.locator("#result").innerText(), "2");
+    assert.equal(await page.locator("#string-panel").isVisible(), true);
     // Il calcolo Python deve funzionare anche con il vecchio metodo
     // disattivato. Non è sufficiente verificare il valore del fallback.
     await page.evaluate(() => {
