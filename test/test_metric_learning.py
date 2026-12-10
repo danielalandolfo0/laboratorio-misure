@@ -520,6 +520,17 @@ class TestApprendimento(unittest.TestCase):
         with self.assertRaises(ValueError):calc.calcola_stringa("string_hamming_normalized","","")
         self.assertEqual(csv._levenshtein_normalizzata("",""),0)
 
+    def test_kendall_condiviso(self):
+        import matematica_base as base
+        import preprocessing as csv
+        import misure as calc
+        self.assertEqual(base.kendall_conteggi([1,1,2],[1,2,2]),(1,0,1,1))
+        self.assertEqual(base.kendall_da_conteggi(1,0,1,1),.5)
+        for x,y in (([1,1,2],[1,2,2]),([1,2,3],[3,2,1]),([1,1],[2,3])):
+            self.assertEqual(csv._kendall_tau_b(x,y),calc.calcola_correlazione("kendall_tau_b",x,y)["valore"])
+        self.assertEqual(base.kendall_conteggi([0.,1e-200],[0.,1e-200]),(1,0,0,0))
+        self.assertEqual(base.kendall_conteggi([0.,1e-200],[0.,1e-200],prodotto_legacy=True),(0,1,0,0))
+
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),
                      ([[1]],1,-1,.01), ([[1]],1,.05,-1)):
