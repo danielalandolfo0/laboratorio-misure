@@ -630,6 +630,30 @@ class TestApprendimento(unittest.TestCase):
         self.assertEqual(csv._inversa_gauss_jordan([[1e-11]]),[[1/1e-11]])
         self.assertIsNone(csv._inversa_gauss_jordan([]))
 
+    def test_cholesky_condiviso(self):
+        import matematica_base as base
+        import preprocessing as csv
+        import misure as calc
+        S = [[4.,2.],[2.,5.]]
+        L = [[2.,0.],[1.,2.]]
+        self.assertEqual(calc.cholesky(S,2),L)
+        self.assertEqual(csv._cholesky(S),L)
+        for sequenziale in (True,False):
+            self.assertEqual(base.fattore_cholesky(S,1e-10,sequenziale=sequenziale),L)
+            self.assertEqual(base.risolvi_triangolare_inferiore(
+                L,[4.,8.],sequenziale=sequenziale),[2.,3.])
+            self.assertIsNone(base.fattore_cholesky([[1.,1.],[1.,1.]],1e-10,
+                                                    sequenziale=sequenziale))
+        with self.assertRaises(ValueError):
+            calc.cholesky([[1.,2.],[0.,1.]],2)
+        with self.assertRaises(ValueError):
+            calc.cholesky([[1e-14]],1)
+        self.assertEqual(csv._cholesky([[1e-14]]),[[1e-7]])
+        # Le sottrazioni successive non sono equivalenti alla somma in floating point.
+        self.assertEqual(base.residuo_prodotti(1e16,[1e16,1.],[1.,1.],2,
+                                               sequenziale=True),-1.)
+        self.assertEqual(base.residuo_prodotti(1e16,[1e16,1.],[1.,1.],2),0.)
+
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),
                      ([[1]],1,-1,.01), ([[1]],1,.05,-1)):

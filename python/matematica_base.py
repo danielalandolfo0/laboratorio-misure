@@ -404,3 +404,45 @@ def gauss_jordan(matrice, tolleranza, *, inclusiva=True, converti_float=True):
                 fattore = A[i][colonna]
                 A[i] = [v - fattore * u for v, u in zip(A[i], A[colonna])]
     return [r[n:] for r in A]
+
+
+def residuo_prodotti(valore, a, b, n, *, sequenziale=False):
+    """Sottrae un prodotto scalare conservando l'ordine aritmetico scelto.
+
+    Calcolatore: sottrazioni successive. CSV: una sola sottrazione della somma.
+    """
+    if sequenziale:
+        for k in range(n):
+            valore -= a[k] * b[k]
+        return valore
+    return valore - sum(a[k] * b[k] for k in range(n))
+
+
+def fattore_cholesky(matrice, tolleranza, *, sequenziale=False):
+    """Fattore triangolare inferiore di una matrice simmetrica validata.
+
+    Restituisce None se un pivot diagonale non supera la soglia del chiamante.
+    """
+    p = len(matrice)
+    L = [[0.0] * p for _ in range(p)]
+    for i in range(p):
+        for j in range(i + 1):
+            valore = float(matrice[i][j]) if sequenziale else matrice[i][j]
+            residuo = residuo_prodotti(valore, L[i], L[j], j,
+                                       sequenziale=sequenziale)
+            if i == j:
+                if ((not residuo > tolleranza) if sequenziale else residuo <= tolleranza):
+                    return None
+                L[i][j] = math.sqrt(residuo)
+            else:
+                L[i][j] = residuo / L[j][j]
+    return L
+
+
+def risolvi_triangolare_inferiore(L, differenze, *, sequenziale=False):
+    """Sostituzione in avanti, Lz=d; L ha diagonale non nulla."""
+    z = []
+    for i, valore in enumerate(differenze):
+        residuo = residuo_prodotti(valore, L[i], z, i, sequenziale=sequenziale)
+        z.append(residuo / L[i][i])
+    return z

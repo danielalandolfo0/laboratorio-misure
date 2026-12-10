@@ -10,7 +10,8 @@ from matematica_base import (ranghi_medi, norma_pesata_logaritmica as _norma_pes
                              contributi_canberra, rapporto_bray_curtis,
                              discordanza_simboli, levenshtein, damerau_levenshtein,
                              kendall_conteggi, kendall_da_conteggi,
-                             coseno_stabile as _coseno_stabile, coefficiente_pearson)
+                             coseno_stabile as _coseno_stabile, coefficiente_pearson,
+                             fattore_cholesky, risolvi_triangolare_inferiore)
 
 
 def _numero_finito(valore):
@@ -223,18 +224,9 @@ def cholesky(matrice, dimensione):
         for j in range(i + 1, p):
             if abs(matrice[i][j] - matrice[j][i]) > tolleranza:
                 raise ValueError("La matrice S deve essere simmetrica.")
-    L = [[0.0] * p for _ in range(p)]
-    for i in range(p):
-        for j in range(i + 1):
-            residuo = float(matrice[i][j])
-            for k in range(j):
-                residuo -= L[i][k] * L[j][k]
-            if i == j:
-                if not residuo > tolleranza:
-                    raise ValueError("La matrice S deve essere definita positiva.")
-                L[i][j] = math.sqrt(residuo)
-            else:
-                L[i][j] = residuo / L[j][j]
+    L = fattore_cholesky(matrice, tolleranza, sequenziale=True)
+    if L is None:
+        raise ValueError("La matrice S deve essere definita positiva.")
     return L
 
 
@@ -251,12 +243,9 @@ def calcola_altre_numeriche(tipo: str, x: Sequence, y: Sequence,
     scarti = [abs(a - b) for a, b in zip(x, y)]
     if tipo == "mahalanobis":
         L = cholesky(parametri.get("matrice"), len(x))
-        z = []
-        for i, (a, b) in enumerate(zip(x, y)):
-            residuo = a - b
-            for k in range(i):
-                residuo -= L[i][k] * z[k]
-            z.append(residuo / L[i][i])
+        z = risolvi_triangolare_inferiore(
+            L, [a - b for a, b in zip(x, y)], sequenziale=True
+        )
         contributi = [_potenza_non_negativa(v, 2) for v in z]
         valore = math.hypot(*z)
     elif tipo == "canberra":
