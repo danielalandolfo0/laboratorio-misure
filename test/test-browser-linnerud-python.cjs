@@ -67,14 +67,6 @@ const cfg={rowIds:[1,2,3],blocks:[{id:"b",label:"Blocco",vectors:[[0],[1],[4]],c
     assert.equal(r.risultato.respected,1);
     await fallback.close();
 
-    // Il dataset prodotti deve conservare il motore precedente.
-    for(const html of ["categorie.html"]){
-      const p=await browser.newPage();
-      await p.goto(base+html,{waitUntil:"domcontentloaded"});
-      assert.equal(await p.evaluate(()=>typeof window.LearningPython),"undefined");
-      assert.equal(await p.evaluate(()=>typeof window.LearningTrainer.train),"function");
-      await p.close();
-    }
-    console.log("Linnerud: percorso completo in Python, riavvio, errori e fallback; dataset prodotti invariato.");
+    console.log("Linnerud: percorso completo in Python, riavvio, errori e fallback.");
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -96,7 +96,7 @@
     const select=event.target.closest(".group-assignment");if(!select)return;
     state.assignments[select.dataset.feature]=select.value;
   };
-  $("confirm-blocks").onclick=()=>{renderScaling();showStage("scaling-stage");};
+  $("confirm-blocks").onclick=()=>{void window.LearningPython.prepara();renderScaling();showStage("scaling-stage");};
   document.querySelectorAll("[data-back]").forEach(button=>button.onclick=()=>showStage(button.dataset.back));
   $("scaling-body").onchange=event=>{const s=event.target.closest("select[data-scale]");if(s)state.scaling[s.dataset.scale]=s.value;};
 
@@ -213,11 +213,15 @@
   }
   $("product-candidates").onclick=event=>{const c=event.target.closest(".candidate-card");if(!c)return;const id=Number(c.dataset.id);if(state.selected.has(id))state.selected.delete(id);else if(state.selected.size<2)state.selected.add(id);$("next-comparison").disabled=state.selected.size!==2;$("product-candidates").querySelectorAll(".candidate-card").forEach(x=>{const on=state.selected.has(Number(x.dataset.id));x.setAttribute("aria-pressed",String(on));x.classList.toggle("selection-locked",state.selected.size===2&&!on);});};
   $("skip-comparison").onclick=renderComparison;
-  $("next-comparison").onclick=()=>{if(state.selected.size!==2)return;const chosen=[...state.selected],excluded=state.current.find(r=>!state.selected.has(r.id)).id;state.answers.push({step:state.answers.length+1,candidates:state.current.map(r=>r.id),chosen,excluded});if(state.answers.length<10){renderComparison();return;}renderResult();showStage("completion-stage");};
+  $("next-comparison").onclick=()=>{if(state.selected.size!==2)return;const chosen=[...state.selected],excluded=state.current.find(r=>!state.selected.has(r.id)).id;state.answers.push({step:state.answers.length+1,candidates:state.current.map(r=>r.id),chosen,excluded});if(state.answers.length<10){renderComparison();return;}showStage("completion-stage");renderResult();};
 
-  function renderResult(){
+  async function renderResult(){
+    $("result-summary").textContent="Calcolo del risultato…";
+    delete $("result-summary").dataset.motore;
+    $("restart").disabled=true;
     try{
-      const result=window.LearningTrainer.train({rowIds:ROWS.map(r=>r.id),blocks:state.trainingBlocks,answers:state.answers,gamma:.05,lambda:.01});
+      const {risultato:result,motore}=await window.LearningPython.train({rowIds:ROWS.map(r=>r.id),blocks:state.trainingBlocks,answers:state.answers,gamma:.05,lambda:.01});
+      $("result-summary").dataset.motore=motore;
       $("result-summary").textContent="La distanza rispetta "+result.respected+" delle "+result.total+" scelte.";
       $("result-measures").replaceChildren(table(["Blocco","Misura scelta","Peso"],result.blocks.map(b=>[b.label,b.measureLabel,(100*b.weight).toFixed(1)+"%"])));
       const matrix=table(["Prodotto",...ROWS.map(r=>r.name)],result.rankMatrix.map((r,i)=>[ROWS[i].name,...r]),"rank-table");
@@ -225,6 +229,7 @@
       ROWS.forEach((_,i)=>{button(matrix.tHead.rows[0].cells[i+1],i);button(matrix.tBodies[0].rows[i].cells[0],i);});
       $("rank-wrap").replaceChildren(matrix);$("nearest-result").hidden=true;
     }catch(error){$("result-summary").textContent=error.message;$("result-measures").replaceChildren();$("rank-wrap").replaceChildren();$("nearest-result").hidden=true;}
+    finally{$("restart").disabled=false;}
   }
   function showNearest(index,result){
     const ordered=ROWS.map((row,j)=>({row,j,rank:result.rankMatrix[index][j]})).sort((a,b)=>a.rank-b.rank||a.j-b.j);
