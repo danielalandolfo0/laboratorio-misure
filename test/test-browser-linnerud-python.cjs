@@ -62,7 +62,7 @@ const cfg={rowIds:[1,2,3],blocks:[{id:"b",label:"Blocco",vectors:[[0],[1],[4]],c
     const fallback=await browser.newPage();
     await fallback.route("**/python/metric_learning.py?*",r=>r.abort());
     await fallback.goto(base+"apprendimento.html",{waitUntil:"domcontentloaded"});
-    const r=await fallback.evaluate(c=>window.LearningPython.train(c),cfg);
+    const r=await fallback.evaluate(c=>window.LearningPython.train({...c,blocks:c.blocks.map(b=>({...b,scaling:"minmax"}))}),cfg);
     assert.equal(r.motore,"javascript");
     assert.equal(r.risultato.respected,1);
     await fallback.close();

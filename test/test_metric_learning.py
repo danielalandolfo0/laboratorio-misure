@@ -14,7 +14,8 @@ from metric_learning import (funzione_obiettivo, proiezione_simplesso,
                              sottogradiente, ottimizza_pesi, matrice_normalizzata,
                              matrice_categoriale, vincoli_coerenti, apprendi,
                              apprendi_json, matrice_ranghi, _obiettivo, _sottogradiente,
-                             cerca_configurazione)
+                             cerca_configurazione, riscala_vettori, riscala_colonna,
+                             parametri_riscalamento)
 
 # Espone le funzioni private soltanto nella VM di test, senza modificare
 # il codice di produzione o ricopiare le formule in JavaScript.
@@ -26,7 +27,7 @@ const anchor = 'window.LearningTrainer = Object.freeze({train,labels:LABELS,cons
 if (!source.includes(anchor)) throw new Error('Export JS non trovato');
 const context = {window:{}};
 vm.runInNewContext(source.replace(anchor,
-  'window.LearningTrainer = {projectSimplex,objective,optimizeWeights,normalizedMatrix,categoryMatrix,consistentConstraints,train};'), context);
+  'window.LearningTrainer = {projectSimplex,objective,optimizeWeights,normalizedMatrix,categoryMatrix,consistentConstraints,train,scaleVectors};'), context);
 const T=context.window.LearningTrainer;
 const casi=JSON.parse(fs.readFileSync(0,'utf8'));
 process.stdout.write(JSON.stringify(casi.map(([nome,args])=>T[nome](...args))));
@@ -314,6 +315,42 @@ class TestApprendimento(unittest.TestCase):
         for k,v in profilo.items():
             if k.endswith("_ms"):
                 self.assertTrue(math.isfinite(v) and v>=0)
+
+    def test_riscalamento_demo(self):
+        valori=[1,2,3,4]
+        self.assertEqual(parametri_riscalamento(valori,"minmax"),(1,3))
+        self.assertEqual(parametri_riscalamento(valori,"robust"),(2.5,1.5))
+        self.assertVettore(riscala_colonna(valori,"minmax"),[0,1/3,2/3,1])
+        self.assertVettore(riscala_colonna(valori,"robust"),[-1,-1/3,1/3,1])
+        self.assertVettore(riscala_colonna(valori,"zscore"),[(v-2.5)/math.sqrt(1.25) for v in valori])
+        self.assertVettore(riscala_colonna(valori,"maxabs"),[.25,.5,.75,1])
+        rng=random.Random(44)
+        vettori=[[[0,0],[0,0]],[[2,-3],[2,-3]],[[1,4,0],[2,5,0],[8,6,0]],
+                  [[rng.uniform(-20,20) for _ in range(3)] for _ in range(8)]]
+        metodi=("none","minmax","zscore","robust","maxabs")
+        casi=[(v,m) for v in vettori for m in metodi]
+        esito=subprocess.run(["node","-e",SCRIPT],cwd=ROOT,
+             input=json.dumps([("scaleVectors",[v,m]) for v,m in casi]),
+             text=True,capture_output=True,check=True)
+        for (v,m),atteso in zip(casi,json.loads(esito.stdout)):
+            for a,b in zip(riscala_vettori(v,m),atteso):
+                self.assertVettore(a,b)
+        cfg={"rowIds":[1,2,3,4],"blocks":[{"id":"a","label":"A","vectors":[[1,2],[3,4],[4,2],[8,9]],
+             "candidateMeasures":["manhattan","euclidean"],"scaling":"robust"}],
+             "answers":[{"chosen":[1,2],"excluded":3},{"chosen":[2,3],"excluded":4}]}
+        b=cfg["blocks"][0]
+        pre={k:v for k,v in b.items() if k!="scaling"}
+        pre["vectors"]=riscala_vettori(b["vectors"],b["scaling"])
+        self.assertEqual(apprendi(cfg),apprendi({**cfg,"blocks":[pre]}))
+        esito=subprocess.run(["node","-e",SCRIPT],cwd=ROOT,input=json.dumps([("train",[cfg])]),
+             text=True,capture_output=True,check=True)
+        js=json.loads(esito.stdout)[0]
+        py=apprendi(cfg)
+        self.assertEqual(py["rankMatrix"],js["rankMatrix"])
+        self.assertEqual(py["blocks"][0]["measure"],js["blocks"][0]["measure"])
+        for v,m in (([],"none"),([1,math.nan],"zscore"),([1],"unknown")):
+            with self.assertRaises(ValueError):riscala_colonna(v,m)
+        with self.assertRaises(ValueError):riscala_vettori([[1],[1,2]],"none")
 
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),

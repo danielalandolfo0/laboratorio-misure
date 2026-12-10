@@ -307,27 +307,11 @@
     $("papila-ranking").hidden = true;
     $("papila-restart").disabled = true;
     try {
-      const blocks = chosenGroups.map(group => {
-        const columns = group.columns.map(key => {
-          const values = rows.map(row => Number(row[key]));
-          if (group.scaling === "none") return values;
-          if (group.scaling === "zscore") {
-            const mean = values.reduce((a,b) => a+b,0) / values.length;
-            const sd = Math.sqrt(values.reduce((sum,value) => sum + (value-mean)**2,0) / values.length);
-            return values.map(value => sd ? (value-mean)/sd : 0);
-          }
-          if (group.scaling === "maxabs") {
-            const maximum = Math.max(...values.map(Math.abs));
-            return values.map(value => maximum ? value / maximum : 0);
-          }
-          const sorted = [...values].sort((a,b) => a-b);
-          const quantile = p => { const k=(sorted.length-1)*p, lo=Math.floor(k); return sorted[lo]+(sorted[Math.ceil(k)]-sorted[lo])*(k-lo); };
-          const low = group.scaling === "robust" ? quantile(.5) : sorted[0];
-          const span = group.scaling === "robust" ? quantile(.75)-quantile(.25) : sorted.at(-1)-sorted[0];
-          return values.map(value => span ? (value-low) / span : 0);
-        });
-        return {id:group.name,label:group.name,candidateMeasures:group.candidates,vectors:rows.map((_,i) => columns.map(column => column[i]))};
-      });
+      // Il motore riceve dati grezzi; il riscalamento appartiene al nucleo matematico.
+      const blocks = chosenGroups.map(group => ({
+        id:group.name,label:group.name,candidateMeasures:group.candidates,
+        scaling:group.scaling,vectors:rows.map(row=>group.columns.map(key=>Number(row[key])))
+      }));
       const {risultato:result,motore} = await window.LearningPython.train({rowIds:rows.map(row => row._learningId),blocks,answers});
       $("papila-result").dataset.motore = motore;
       $("papila-result").textContent = "La distanza rispetta " + result.respected + " delle " + result.total + " scelte.";

@@ -415,17 +415,68 @@ TOLLERANZA = 1e-12
 SOGLIA_CONFIGURAZIONI = 256
 
 
+def quantile_lineare(ordinati, p):
+    """Quantile interpolato alla posizione (n-1)p (dati ordinati)."""
+    posizione = (len(ordinati)-1)*p
+    i, j = math.floor(posizione), math.ceil(posizione)
+    return ordinati[i] + (ordinati[j]-ordinati[i])*(posizione-i)
+
+
+def parametri_riscalamento(valori, metodo):
+    """Restituisce centro e divisore del riscalamento dei dataset demo.
+
+    Deviazione standard della popolazione (divisore n), IQR interpolato,
+    nessuna traslazione per max-abs. Somma sequenziale come nel trainer JS.
+    """
+    if not valori or any(not _finito(v) for v in valori):
+        raise ValueError("Il riscalamento richiede valori numerici finiti non vuoti.")
+    if metodo == "none":
+        return 0.0, 1.0
+    if metodo == "zscore":
+        media = _somma(valori)/len(valori)
+        return media, math.sqrt(_somma((v-media)**2 for v in valori)/len(valori))
+    if metodo == "maxabs":
+        return 0.0, max(map(abs,valori))
+    if metodo == "minmax":
+        minimo = min(valori)
+        return minimo, max(valori)-minimo
+    if metodo == "robust":
+        ordinati = sorted(valori)
+        return quantile_lineare(ordinati,.5), quantile_lineare(ordinati,.75)-quantile_lineare(ordinati,.25)
+    raise ValueError("Metodo di riscalamento non riconosciuto.")
+
+
+def riscala_colonna(valori, metodo):
+    centro, divisore = parametri_riscalamento(valori,metodo)
+    if metodo == "none":
+        return list(valori)
+    risultato = [(v-centro)/divisore if divisore else 0.0 for v in valori]
+    if any(not _finito(v) for v in risultato):
+        raise ValueError("Riscalamento non finito.")
+    return risultato
+
+
+def riscala_vettori(vettori, metodo):
+    """Riscala separatamente ogni colonna, mantenendo ordine di righe e colonne."""
+    if not vettori or not vettori[0] or any(len(v)!=len(vettori[0]) for v in vettori):
+        raise ValueError("Il blocco da riscalare deve essere rettangolare e non vuoto.")
+    return [list(riga) for riga in zip(*(riscala_colonna(list(c),metodo) for c in zip(*vettori)))]
+
+
 def _prepara_blocchi(blocchi, n):
     gruppi = []
     for blocco in blocchi:
+        vettori = blocco["vectors"]
+        if "scaling" in blocco:
+            vettori = riscala_vettori(vettori,blocco["scaling"])
         opzioni = []
         for misura in blocco["candidateMeasures"]:
             if misura == "custom_category":
-                matrice = matrice_categoriale(blocco["vectors"], blocco.get("categorySimilarities"))
+                matrice = matrice_categoriale(vettori, blocco.get("categorySimilarities"))
             elif misura == "custom_block":
                 matrice = blocco.get("precomputedMatrix")
             else:
-                matrice = matrice_normalizzata(blocco["vectors"], misura)
+                matrice = matrice_normalizzata(vettori, misura)
             if matrice is None:
                 continue
             if len(matrice) != n or any(len(r) != n for r in matrice):

@@ -268,6 +268,32 @@
     return [indexById.get(first),indexById.get(second)];
   }
 
+  // Solo fallback: replica il riscalamento Python sui vettori grezzi.
+  function scaleVectors(vectors, method) {
+    if (!vectors.length || !vectors[0].length || vectors.some(v=>v.length!==vectors[0].length || v.some(x=>typeof x!=="number"||!Number.isFinite(x))))
+      throw Error("Il blocco da riscalare deve essere numerico, finito e rettangolare.");
+    const columns=vectors[0].map((_,j)=>vectors.map(v=>v[j]));
+    const scaled=columns.map(values=>{
+      if(method==="none")return values;
+      let center=0, span;
+      if(method==="zscore"){
+        center=values.reduce((a,b)=>a+b,0)/values.length;
+        span=Math.sqrt(values.reduce((a,b)=>a+(b-center)**2,0)/values.length);
+      }else if(method==="maxabs"){
+        span=Math.max(...values.map(Math.abs));
+      }else if(method==="robust"||method==="minmax"){
+        const sorted=[...values].sort((a,b)=>a-b);
+        const quantile=p=>{const k=(sorted.length-1)*p,lo=Math.floor(k);return sorted[lo]+(sorted[Math.ceil(k)]-sorted[lo])*(k-lo);};
+        center=method==="robust"?quantile(.5):sorted[0];
+        span=method==="robust"?quantile(.75)-quantile(.25):sorted.at(-1)-sorted[0];
+      }else throw Error("Metodo di riscalamento non riconosciuto.");
+      const result=values.map(v=>span?(v-center)/span:0);
+      if(result.some(v=>!Number.isFinite(v)))throw Error("Riscalamento non finito.");
+      return result;
+    });
+    return vectors.map((_,i)=>scaled.map(c=>c[i]));
+  }
+
   function train({rowIds,blocks,answers,gamma=.05,lambda=.01}) {
     if (!answers.length) throw new Error("Non ci sono scelte da utilizzare.");
     const indexById = new Map(rowIds.map((id,index) => [id,index]));
@@ -275,9 +301,10 @@
     if (!constraints.retained.length)
       throw new Error("Le scelte producono soltanto disuguaglianze contraddittorie.");
     const prepared = blocks.map(block => {
+      const vectors = Object.hasOwn(block,"scaling") ? scaleVectors(block.vectors,block.scaling) : block.vectors;
       const options = block.candidateMeasures.map(measure => ({
         measure,
-        matrix:measure === "custom_category" ? categoryMatrix(block.vectors,block.categorySimilarities) : measure === "custom_block" ? block.precomputedMatrix : normalizedMatrix(block.vectors,measure)
+        matrix:measure === "custom_category" ? categoryMatrix(vectors,block.categorySimilarities) : measure === "custom_block" ? block.precomputedMatrix : normalizedMatrix(vectors,measure)
       })).filter(option => option.matrix);
       if (!options.length) throw new Error('Nessuna misura calcolabile per il blocco “' + block.label + '”.');
       return {...block,options};
