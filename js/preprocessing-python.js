@@ -112,7 +112,7 @@
   // riutilizzando l'interprete Python del CSV.
   async function caricaMisure() {
     await ready;
-    const risposta = await fetch("python/misure.py?v=20261210-minkowski1", {cache: "no-cache"});
+    const risposta = await fetch("python/misure.py?v=20261210-numeriche2", {cache: "no-cache"});
     if (!risposta.ok) throw new Error("Non è stato possibile caricare le misure Python.");
     const codice = await risposta.text();
     // Namespace separato per non alterare le funzioni del preprocessing.
@@ -121,7 +121,8 @@
       await runtimePython.runPythonAsync(codice, {globals: spazio});
       return {
         binaria: spazio.get("calcola_binaria_json"),
-        minkowski: spazio.get("calcola_minkowski_json")
+        minkowski: spazio.get("calcola_minkowski_json"),
+        altreNumeriche: spazio.get("calcola_altre_numeriche_json")
       };
     } finally {
       spazio.destroy();
@@ -147,6 +148,7 @@
 
   const calcolaBinaria = (...args) => calcolaMisura("binaria", ...args);
   const calcolaMinkowski = (...args) => calcolaMisura("minkowski", ...args);
+  const calcolaAltreNumeriche = (...args) => calcolaMisura("altreNumeriche", ...args);
 
-  window.Preprocessing = { ready, anteprimaImportazione, preparaTabella, creaCsv, creaPiano, calcolaMatrice, creaRapporto, analizzaDiagnosi, calcolaBinaria, calcolaMinkowski };
+  window.Preprocessing = { ready, anteprimaImportazione, preparaTabella, creaCsv, creaPiano, calcolaMatrice, creaRapporto, analizzaDiagnosi, calcolaBinaria, calcolaMinkowski, calcolaAltreNumeriche };
 })();

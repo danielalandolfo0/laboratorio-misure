@@ -209,19 +209,20 @@ def calcola_minkowski(tipo: str, x: Sequence, y: Sequence,
             "scarti": scarti, "contributi": contributi}
 
 
-def calcola_minkowski_json(tipo: str, x_json: str, y_json: str,
-                          parametri_json: str) -> str:
+def _risultato_numerico_json(calcola, tipo: str, x_json: str, y_json: str,
+                             parametri_json: str) -> str:
     """Trasmette la distanza e i contributi, senza produrre JSON non valido."""
     import json
     try:
-        risultato = calcola_minkowski(tipo, json.loads(x_json), json.loads(y_json),
-                                      json.loads(parametri_json))
+        risultato = calcola(tipo, json.loads(x_json), json.loads(y_json),
+                            json.loads(parametri_json))
         for chiave in ("valore", "distanza"):
-            if not math.isfinite(risultato[chiave]):
+            if risultato.get(chiave) is not None and not math.isfinite(risultato[chiave]):
                 risultato[chiave] = None
         for chiave in ("scarti", "contributi"):
-            risultato[chiave] = [v if math.isfinite(v) else None
-                                 for v in risultato[chiave]]
+            if chiave in risultato:
+                risultato[chiave] = [v if math.isfinite(v) else None
+                                     for v in risultato[chiave]]
         return json.dumps({"ok": True, "risultato": risultato}, allow_nan=False)
     except (ValueError, TypeError, OverflowError) as errore:
         return json.dumps({"ok": False, "errore": str(errore)})
@@ -319,3 +320,13 @@ def calcola_altre_numeriche(tipo: str, x: Sequence, y: Sequence,
         raise ValueError("Misura numerica non riconosciuta.")
     return {"definita": True, "valore": valore, "distanza": valore,
             "scarti": scarti, "contributi": contributi}
+
+
+def calcola_minkowski_json(tipo: str, x_json: str, y_json: str,
+                          parametri_json: str) -> str:
+    return _risultato_numerico_json(calcola_minkowski, tipo, x_json, y_json, parametri_json)
+
+
+def calcola_altre_numeriche_json(tipo: str, x_json: str, y_json: str,
+                                parametri_json: str) -> str:
+    return _risultato_numerico_json(calcola_altre_numeriche, tipo, x_json, y_json, parametri_json)
