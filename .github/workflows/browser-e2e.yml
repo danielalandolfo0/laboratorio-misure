@@ -35,6 +35,9 @@ jobs:
         run: node test/test-browser-stringhe.cjs
       - name: Verifica percorso completo Linnerud con motore Python
         run: node test/test-browser-linnerud-python.cjs
+      - name: Verifica prodotti e categorie con motore Python
+        run: node test/test-browser-categorie-python.cjs
+
       - name: Verifica PAPILA e Linnerud in Chromium
         run: node test/test-browser-papila.cjs
       - name: Esegui le interazioni generali in Chromium
