@@ -531,6 +531,32 @@ class TestApprendimento(unittest.TestCase):
         self.assertEqual(base.kendall_conteggi([0.,1e-200],[0.,1e-200]),(1,0,0,0))
         self.assertEqual(base.kendall_conteggi([0.,1e-200],[0.,1e-200],prodotto_legacy=True),(0,1,0,0))
 
+    def test_correlazioni_condivise(self):
+        import matematica_base as base
+        import preprocessing as csv
+        import misure as calc
+        import metric_learning as demo
+        self.assertIs(calc.coefficiente_pearson, base.coefficiente_pearson)
+        self.assertIs(calc._coseno_stabile, base.coseno_stabile)
+        self.assertIs(csv._correlazione_pearson, base.pearson_diretto)
+        self.assertIs(csv.coseno_diretto, base.coseno_diretto)
+        for x,y in (([1.,2.,3.],[2.,4.,6.]), ([1.,2.,3.],[6.,4.,2.]),
+                    ([1.,1.,2.],[2.,1.,3.]), ([2.,2.,2.],[1.,2.,3.])):
+            r = base.coefficiente_pearson(x,y)
+            for s in (base.pearson_diretto(x,y), demo._correlazione(x,y)):
+                if r is None:
+                    self.assertIsNone(s)
+                else:
+                    self.assertAlmostEqual(r,s,places=14)
+        self.assertAlmostEqual(base.coseno_stabile([1e-200,0.],[1e-200,0.]),1.)
+        self.assertIsNone(base.coseno_diretto([1e-200,0.],[1e-200,0.]))
+        self.assertIsNone(demo._correlazione([0.,1e-8],[0.,1e-8]))
+        self.assertAlmostEqual(base.coefficiente_pearson([0.,1e-8],[0.,1e-8]),1.)
+        self.assertIsNone(base.coseno_stabile([0.,0.],[1.,2.]))
+        rx,ry = base.ranghi_medi([1,1,3]),base.ranghi_medi([2,1,3])
+        self.assertAlmostEqual(base.pearson_diretto(rx,ry),math.sqrt(3)/2)
+        self.assertAlmostEqual(base.coefficiente_pearson(rx,ry),math.sqrt(3)/2)
+
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),
                      ([[1]],1,-1,.01), ([[1]],1,.05,-1)):

@@ -187,3 +187,69 @@ def kendall_da_conteggi(C,D,Tx,Ty):
     """Tau-b; None se il denominatore è nullo."""
     denominatore = math.sqrt((C+D+Tx)*(C+D+Ty))
     return max(-1.0,min(1.0,(C-D)/denominatore)) if denominatore else None
+
+
+def coseno_stabile(x, y):
+    """Normalizza le direzioni prima del prodotto scalare."""
+    sx, sy = max(map(abs, x)), max(map(abs, y))
+    if sx == 0 or sy == 0:
+        return None
+    a, b = [v / sx for v in x], [v / sy for v in y]
+    na, nb = math.hypot(*a), math.hypot(*b)
+    valore = math.fsum((u / na) * (v / nb) for u, v in zip(a, b))
+    return max(-1.0, min(1.0, valore))
+
+
+def centra_stabile(vettore):
+    """Profilo centrato, a meno di un fattore strettamente positivo."""
+    origine = vettore[0]
+    scarti = [v - origine for v in vettore]
+    # Evita overflow nella sottrazione di coordinate di segno opposto.
+    if any(not math.isfinite(v) for v in scarti):
+        scala = max(map(abs, vettore))
+        scarti = [v / scala - origine / scala for v in vettore]
+    scala = max(map(abs, scarti))
+    if scala == 0:
+        return scarti
+    scarti = [v / scala for v in scarti]
+    media = math.fsum(scarti) / len(scarti)
+    return [v - media for v in scarti]
+
+
+def coefficiente_pearson(x, y):
+    """Pearson come coseno dei profili centrati; None se costanti."""
+    return coseno_stabile(centra_stabile(x), centra_stabile(y))
+
+
+def centra_diretto(vettore, somma=sum):
+    """Centratura aritmetica, con strategia di somma esplicita."""
+    media = somma(vettore) / len(vettore)
+    return [v - media for v in vettore]
+
+
+def coseno_diretto(x, y):
+    """Calcolo CSV: norme separate e somma nativa, senza soglia."""
+    norma_x = math.sqrt(sum(v**2 for v in x))
+    norma_y = math.sqrt(sum(v**2 for v in y))
+    if norma_x == 0 or norma_y == 0:
+        return None
+    valore = sum(a * b for a, b in zip(x, y)) / (norma_x * norma_y)
+    return max(-1.0, min(1.0, valore))
+
+
+def pearson_diretto(x, y):
+    return coseno_diretto(centra_diretto(x), centra_diretto(y))
+
+
+def coseno_sequenziale(x, y, prodotto_scalare, soglia=1e-12):
+    """Calcolo demo: radice del prodotto, soglia sul denominatore.
+
+    Il coefficiente grezzo viene limitato a [-1,1] dal chiamante.
+    """
+    den = math.sqrt(prodotto_scalare(x, x) * prodotto_scalare(y, y))
+    return prodotto_scalare(x, y) / den if den > soglia else None
+
+
+def pearson_sequenziale(x, y, somma, prodotto_scalare, soglia=1e-12):
+    return coseno_sequenziale(centra_diretto(x, somma), centra_diretto(y, somma),
+                              prodotto_scalare, soglia)
