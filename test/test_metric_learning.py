@@ -16,7 +16,8 @@ from metric_learning import (funzione_obiettivo, proiezione_simplesso,
                              apprendi_json, matrice_ranghi, _obiettivo, _sottogradiente,
                              cerca_configurazione, riscala_vettori, riscala_colonna,
                              parametri_riscalamento, statistiche_riscalamento,
-                             statistiche_riscalamento_json, matrice_blocco_misto)
+                             statistiche_riscalamento_json, matrice_blocco_misto,
+                             filtra_misure_demo, ammissibilita_demo_json)
 
 # Espone le funzioni private soltanto nella VM di test, senza modificare
 # il codice di produzione o ricopiare le formule in JavaScript.
@@ -24,11 +25,11 @@ SCRIPT = """
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('js/metric-learning-python-fallback.js','utf8');
-const anchor = 'window.LearningTrainer = Object.freeze({train,labels:LABELS,consistentConstraints});';
+const anchor = 'window.LearningTrainer = Object.freeze({train,labels:LABELS,consistentConstraints,filterDemoMeasures});';
 if (!source.includes(anchor)) throw new Error('Export JS non trovato');
 const context = {window:{}};
 vm.runInNewContext(source.replace(anchor,
-  'window.LearningTrainer = {projectSimplex,objective,optimizeWeights,normalizedMatrix,categoryMatrix,consistentConstraints,train,scaleVectors,mixedBlockMatrix};'), context);
+  'window.LearningTrainer = {projectSimplex,objective,optimizeWeights,normalizedMatrix,categoryMatrix,consistentConstraints,train,scaleVectors,mixedBlockMatrix,filterDemoMeasures};'), context);
 const T=context.window.LearningTrainer;
 const casi=JSON.parse(fs.readFileSync(0,'utf8'));
 process.stdout.write(JSON.stringify(casi.map(([nome,args])=>T[nome](...args))));
@@ -408,6 +409,34 @@ class TestApprendimento(unittest.TestCase):
             self.assertEqual(py["blocks"][0]["measure"],js["blocks"][0]["measure"])
             self.assertClose(py["objective"],js["objective"])
         with self.assertRaises(ValueError):matrice_blocco_misto(vettori,componenti[:1])
+
+    def test_ammissibilita_demo(self):
+        misure=["manhattan","euclidean","chebyshev","minkowski","mahalanobis",
+                "canberra","braycurtis","hellinger","jensen_shannon","aitchison","cosine","correlation"]
+        casi=[([[1,2],[2,1],[4,3]],2,misure,False),
+              ([[1,2],[2,4],[3,6]],2,misure,False),
+              ([[1,2],[2,1]],2,misure,False),
+              ([[0,0],[1,2],[3,4]],2,misure,False),
+              ([[-1,2],[3,4],[4,5]],2,misure,False),
+              ([[1],[2],[3]],1,misure,False),
+              ([],2,misure,False),
+              ([],2,["hamming","jaccard"],True)]
+        risultati=[filtra_misure_demo(v,m,d,b) for v,d,m,b in casi]
+        self.assertEqual(risultati[0],misure)
+        self.assertNotIn("mahalanobis",risultati[1])
+        self.assertNotIn("mahalanobis",risultati[2])
+        for m in ("aitchison","cosine","correlation"):self.assertNotIn(m,risultati[3])
+        self.assertIn("hellinger",risultati[3])
+        for m in ("canberra","braycurtis","hellinger","jensen_shannon","aitchison"):self.assertNotIn(m,risultati[4])
+        self.assertNotIn("chebyshev",risultati[5])
+        self.assertNotIn("correlation",risultati[5])
+        self.assertEqual(risultati[7],["hamming","jaccard"])
+        richieste=[{"vectors":v,"dimension":d,"candidateMeasures":m,"binary":b} for v,d,m,b in casi]
+        self.assertEqual(json.loads(ammissibilita_demo_json(json.dumps(richieste)))["risultato"],risultati)
+        esito=subprocess.run(["node","-e",SCRIPT],cwd=ROOT,
+             input=json.dumps([("filterDemoMeasures",[r]) for r in richieste]),
+             text=True,capture_output=True,check=True)
+        self.assertEqual(json.loads(esito.stdout),risultati)
 
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),

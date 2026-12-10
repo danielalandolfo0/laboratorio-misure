@@ -516,6 +516,76 @@ def matrice_blocco_misto(vettori, componenti):
              for j in range(n)] for i in range(n)]
 
 
+def rango_dispersione_pieno(vettori):
+    """Test numerico sul rango della matrice di dispersione centrata.
+
+    Mantiene la soglia assoluta 1e-8 e l'eliminazione con pivot
+    della precedente interfaccia. Non è un test esatto di invertibilità.
+    """
+    if not vettori:
+        return False
+    n, p = len(vettori), len(vettori[0])
+    if n <= p or not p:
+        return False
+    medie = [_somma(v[j] for v in vettori)/n for j in range(p)]
+    A = [[_somma((v[i]-medie[i])*(v[j]-medie[j]) for v in vettori)
+          for j in range(p)] for i in range(p)]
+    rango = 0
+    for j in range(p):
+        pivot = max(range(rango,p),key=lambda i: abs(A[i][j]))
+        if abs(A[pivot][j]) < 1e-8:
+            continue
+        A[rango],A[pivot] = A[pivot],A[rango]
+        valore = A[rango][j]
+        for k in range(j,p):
+            A[rango][k] /= valore
+        for i in range(rango+1,p):
+            fattore = A[i][j]
+            for k in range(j,p):
+                A[i][k] -= fattore*A[rango][k]
+        rango += 1
+    return rango == p
+
+
+def filtra_misure_demo(vettori, misure, dimensione, binario=False):
+    """Filtro preliminare dei dataset demo, prima del riscalamento.
+
+    Mantiene l'ordine delle candidate semantiche. Il trainer verifica
+    separatamente se la dissimilarità è calcolabile sui dati trasformati.
+    """
+    if type(dimensione) is not int or dimensione < 1 or any(
+            len(v)!=dimensione or any(not _finito(x) for x in v) for v in vettori):
+        raise ValueError("Vettori del blocco non validi.")
+    if binario:
+        return list(misure)
+    escluse = set()
+    if dimensione == 1:
+        escluse.update(("chebyshev","minkowski","mahalanobis"))
+    if any(x<0 for v in vettori for x in v):
+        escluse.update(("canberra","braycurtis","hellinger","jensen_shannon","aitchison"))
+    if any(x<=0 for v in vettori for x in v):
+        escluse.add("aitchison")
+    if dimensione>1 and "mahalanobis" in misure and not rango_dispersione_pieno(vettori):
+        escluse.add("mahalanobis")
+    if any(all(x==0 for x in v) for v in vettori):
+        escluse.add("cosine")
+    if any(all(x==v[0] for x in v) for v in vettori):
+        escluse.add("correlation")
+    return [m for m in misure if m not in escluse]
+
+
+def ammissibilita_demo_json(payload):
+    """Valuta insieme tutti i blocchi senza modificare i dati originali."""
+    import json
+    try:
+        richieste = json.loads(payload)
+        risultato = [filtra_misure_demo(b["vectors"],b["candidateMeasures"],
+                     b["dimension"],b.get("binary",False)) for b in richieste]
+        return json.dumps({"ok":True,"risultato":risultato},allow_nan=False)
+    except (ValueError,TypeError,KeyError,OverflowError) as errore:
+        return json.dumps({"ok":False,"errore":str(errore)})
+
+
 def _prepara_blocchi(blocchi, n):
     gruppi = []
     for blocco in blocchi:
