@@ -580,6 +580,33 @@ class TestApprendimento(unittest.TestCase):
         with self.assertRaises(ValueError):
             csv._distanza_distribuzioni([0.,0.],[1.,0.],"hellinger","masse")
 
+    def test_sequenze_condivise(self):
+        import matematica_base as base
+        import preprocessing as csv
+        import metric_learning as demo
+        from itertools import product
+        serie = [list(v) for n in range(1,4) for v in product((0.,1.),repeat=n)]
+        for a in serie:
+            for b in serie:
+                n,m = len(a),len(b)
+                D = [[0]*(m+1) for _ in range(n+1)]
+                for i in range(1,n+1):
+                    for j in range(1,m+1):
+                        D[i][j] = (D[i-1][j-1]+1 if abs(a[i-1]-b[j-1])<=.5
+                                   else max(D[i-1][j],D[i][j-1]))
+                self.assertEqual(base.lunghezza_lcss(a,b,.5),D[n][m])
+                self.assertEqual(demo.distanza_lcss(a,b),1-D[n][m]/min(n,m))
+                self.assertEqual(csv._distanza_lcss(a,b,list(range(n)),list(range(m)),.5,10),
+                                 demo.distanza_lcss(a,b))
+        self.assertEqual(base.lunghezza_lcss([1.],[1.],0.,[0.],[2.],1.),0)
+        self.assertEqual(base.lunghezza_lcss([1.],[1.],0.,[0.],[2.],2.),1)
+        self.assertIs(demo.distanza_dtw,base.dtw_costo_totale)
+        # Una cella: costo medio diviso per 1; costo totale demo diviso per 2.
+        self.assertEqual(csv._distanza_dtw([0.],[2.]),2.)
+        self.assertEqual(demo.distanza_dtw([0.],[2.]),1.)
+        self.assertEqual(csv._distanza_dtw([0.],[2.],{"costoLocale":"quadratico"}),4.)
+        self.assertEqual(csv._distanza_dtw([0.,0.],[0.,0.],{"finestra":0}),0.)
+
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),
                      ([[1]],1,-1,.01), ([[1]],1,.05,-1)):

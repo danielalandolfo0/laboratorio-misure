@@ -18,7 +18,8 @@ from matematica_base import (quantile_lineare as quantile, media_dev_std, ranghi
                              discordanza_simboli, levenshtein, damerau_levenshtein,
                              kendall_conteggi, kendall_da_conteggi,
                              coseno_diretto, pearson_diretto as _correlazione_pearson,
-                             hellinger_csv, jensen_shannon_intercalata)
+                             hellinger_csv, jensen_shannon_intercalata,
+                             lunghezza_lcss, dtw_costo_medio)
 
 
 MANCANTI = {"", "na", "n/a", "null", "?"}
@@ -5663,17 +5664,9 @@ def _distanza_lcss(
         raise ValueError("LCSS richiede valori e istanti finiti.")
     if not all(math.isfinite(v) and v >= 0 for v in (tolleranza_valori, tolleranza_tempo)):
         raise ValueError("Le tolleranze LCSS devono essere finite e non negative.")
-    prev = [0] * (m + 1)
-    for i in range(1, n + 1):
-        curr = [0] * (m + 1)
-        for j in range(1, m + 1):
-            if (abs(x[i-1] - y[j-1]) <= tolleranza_valori
-                    and abs(tempi_x[i-1] - tempi_y[j-1]) <= tolleranza_tempo):
-                curr[j] = prev[j-1] + 1
-            else:
-                curr[j] = max(prev[j], curr[j-1])
-        prev = curr
-    return 1 - prev[m] / min(n, m)
+    lunghezza = lunghezza_lcss(x, y, tolleranza_valori, tempi_x, tempi_y,
+                              tolleranza_tempo)
+    return 1 - lunghezza / min(n, m)
 
 
 def _interpola_vuoti_temporali(
@@ -5746,35 +5739,8 @@ def _distanza_dtw(
             "Le serie sono troppo lunghe per la DTW esatta a costo medio nel browser. "
             "Riduci la risoluzione con un ricampionamento esplicito."
         )
-    # Ogni cammino ammissibile parte da (0,0), termina in (n-1,m-1)
-    # e usa esclusivamente i passi (1,0), (0,1), (1,1).
-    tabella: list[list[dict[int, float]]] = [
-        [dict() for _ in range(m)] for _ in range(n)
-    ]
-    for i in range(n):
-        for j in range(m):
-            if finestra is not None and abs(i - j) > finestra:
-                continue
-            scarto = abs(x[i] - y[j])
-            costo_locale = scarto if costo_tipo == "assoluto" else scarto ** 2
-            if peso_ritardo is not None:
-                costo_locale += peso_ritardo * abs(tempi_x[i] - tempi_y[j]) / tau
-            if i == 0 and j == 0:
-                tabella[i][j][1] = costo_locale
-                continue
-            corrente = tabella[i][j]
-            for ii, jj in ((i - 1, j), (i, j - 1), (i - 1, j - 1)):
-                if ii < 0 or jj < 0:
-                    continue
-                for lunghezza, costo_precedente in tabella[ii][jj].items():
-                    nuova_lunghezza = lunghezza + 1
-                    nuovo_costo = costo_precedente + costo_locale
-                    if nuovo_costo < corrente.get(nuova_lunghezza, math.inf):
-                        corrente[nuova_lunghezza] = nuovo_costo
-    cammini = tabella[-1][-1]
-    if not cammini:
-        raise ValueError("Non esistono cammini di allineamento DTW ammissibili.")
-    return min(costo / lunghezza for lunghezza, costo in cammini.items())
+    return dtw_costo_medio(x, y, costo_tipo, finestra, peso_ritardo, tau,
+                           tempi_x, tempi_y)
 
 
 def _interpola_vuoti_interni(valori: list[float | None]) -> list[float] | None:

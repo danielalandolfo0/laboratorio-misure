@@ -8,7 +8,8 @@ from time import perf_counter
 from collections.abc import Sequence
 from matematica_base import (quantile_lineare, media_dev_std,
                              coseno_sequenziale, pearson_sequenziale,
-                             hellinger_demo, jensen_shannon_separata, clr)
+                             hellinger_demo, jensen_shannon_separata, clr,
+                             lunghezza_lcss, dtw_costo_totale as distanza_dtw)
 
 GAMMA = 0.05
 LAMBDA = 0.01
@@ -225,26 +226,9 @@ def _correlazione(a, b):
     return pearson_sequenziale(a, b, _somma, _prodotto_scalare)
 
 
-def distanza_dtw(a, b):
-    """DTW con costo locale assoluto, divisa per len(a)+len(b)."""
-    n, m = len(a), len(b)
-    D = [[math.inf] * (m + 1) for _ in range(n + 1)]
-    D[0][0] = 0.0
-    for i in range(1, n + 1):
-        for j in range(1, m + 1):
-            D[i][j] = abs(a[i-1] - b[j-1]) + min(D[i-1][j], D[i][j-1], D[i-1][j-1])
-    return D[n][m] / (n + m)
-
-
 def distanza_lcss(a, b):
     """LCSS con soglia 0.5 e normalizzazione sulla lunghezza minima."""
-    n, m = len(a), len(b)
-    D = [[0] * (m + 1) for _ in range(n + 1)]
-    for i in range(1, n + 1):
-        for j in range(1, m + 1):
-            D[i][j] = (D[i-1][j-1] + 1 if abs(a[i-1] - b[j-1]) <= .5
-                       else max(D[i-1][j], D[i][j-1]))
-    return 1 - D[n][m] / min(n, m)
+    return 1 - lunghezza_lcss(a, b, .5) / min(len(a), len(b))
 
 
 def _uguali(a, b):
