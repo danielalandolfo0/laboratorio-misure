@@ -12,8 +12,7 @@ def _numero_finito(valore):
     return type(valore) in (int, float) and math.isfinite(valore)
 
 
-def conteggi_binari(x: Sequence, y: Sequence) -> dict[str, int]:
-    """Restituisce n11, n10, n01 e n00 per due vettori binari."""
+def _valida_vettori(x: Sequence, y: Sequence) -> None:
     if not isinstance(x, (list, tuple)) or not isinstance(y, (list, tuple)):
         raise ValueError("x e y devono essere vettori numerici.")
     if not x or not y:
@@ -25,6 +24,11 @@ def conteggi_binari(x: Sequence, y: Sequence) -> dict[str, int]:
         )
     if any(not _numero_finito(v) for v in (*x, *y)):
         raise ValueError("Tutte le coordinate devono essere numeri finiti.")
+
+
+def conteggi_binari(x: Sequence, y: Sequence) -> dict[str, int]:
+    """Restituisce n11, n10, n01 e n00 per due vettori binari."""
+    _valida_vettori(x, y)
     if any(v not in (0, 1) for v in (*x, *y)):
         raise ValueError(
             "Per le misure binarie ogni coordinata deve essere uguale a 0 oppure 1."
@@ -114,3 +118,92 @@ def calcola_binaria_json(tipo: str, x_json: str, y_json: str,
         return json.dumps({"ok": True, "risultato": risultato}, allow_nan=False)
     except (ValueError, TypeError, OverflowError) as errore:
         return json.dumps({"ok": False, "errore": str(errore)})
+
+
+# Famiglia di Minkowski. Le funzioni restituiscono anche i contributi
+# per coordinata, necessari per i grafici del calcolatore.
+def _valida_positivi(valori, dimensione, nome):
+    if not isinstance(valori, (list, tuple)) or len(valori) != dimensione:
+        raise ValueError(f"{nome} deve contenere esattamente {dimensione} valori.")
+    if any(not _numero_finito(v) or v <= 0 for v in valori):
+        raise ValueError(f"{nome} deve contenere soltanto valori strettamente positivi.")
+
+
+def _potenza_non_negativa(base, q):
+    """I contributi grezzi possono eccedere il range dei float."""
+    try:
+        return math.pow(base, q)
+    except OverflowError:
+        return math.inf
+
+
+def _norma_pesata_stabile(scarti, q, pesi):
+    """Norma pesata senza normalizzare i pesi.
+
+    Riprende la formulazione logaritmica di preprocessing.py:
+    il massimo degli scarti è estratto prima di elevare a potenza.
+    """
+    massimo = max(scarti)
+    if massimo == 0:
+        return 0.0
+    if not math.isfinite(massimo):
+        return math.inf
+    log_massimo = math.log(massimo)
+    log_termini = [
+        math.log(w) + q * (math.log(d) - log_massimo)
+        for w, d in zip(pesi, scarti) if d > 0
+    ]
+    riferimento = max(log_termini)
+    log_somma = riferimento + math.log(
+        math.fsum(math.exp(t - riferimento) for t in log_termini)
+    )
+    try:
+        return math.exp(log_massimo + log_somma / q)
+    except OverflowError:
+        return math.inf
+
+
+def calcola_minkowski(tipo: str, x: Sequence, y: Sequence,
+                       parametri: dict | None = None) -> dict:
+    """Manhattan, Euclidea, Chebyshev, Minkowski e varianti pesate.
+
+    Il risultato contiene i contributi non normalizzati, come il
+    calcolatore JS. La norma è valutata separatamente dai contributi
+    per evitare overflow e underflow intermedi.
+    """
+    _valida_vettori(x, y)
+    parametri = {} if parametri is None else parametri
+    scarti = [abs(float(a) - float(b)) for a, b in zip(x, y)]
+    if tipo == "chebyshev":
+        contributi = scarti[:]
+        valore = max(scarti)
+    elif tipo == "standardized_euclidean":
+        scale = parametri.get("scale")
+        _valida_positivi(scale, len(x), "Il vettore delle scale")
+        standardizzati = [d / float(s) for d, s in zip(scarti, scale)]
+        contributi = [_potenza_non_negativa(d, 2) for d in standardizzati]
+        valore = math.hypot(*standardizzati)
+    elif tipo in ("manhattan", "euclidean", "minkowski", "weighted_minkowski"):
+        q = {"manhattan": 1, "euclidean": 2}.get(tipo, parametri.get("q"))
+        if not _numero_finito(q) or q < 1:
+            if tipo == "weighted_minkowski":
+                raise ValueError("Per Minkowski pesata occorre q ≥ 1.")
+            raise ValueError("Per la distanza di Minkowski è necessario q ≥ 1.")
+        pesi = parametri.get("pesi") if tipo == "weighted_minkowski" else None
+        if tipo == "weighted_minkowski":
+            _valida_positivi(pesi, len(x), "Il vettore dei pesi")
+            contributi = [float(w) * _potenza_non_negativa(d, q)
+                          for w, d in zip(pesi, scarti)]
+            valore = _norma_pesata_stabile(scarti, q, pesi)
+        else:
+            contributi = [_potenza_non_negativa(d, q) for d in scarti]
+            if q == 1:
+                valore = sum(scarti)
+            elif q == 2:
+                valore = math.hypot(*scarti)
+            else:
+                valore = _norma_pesata_stabile(scarti, q, [1.0] * len(scarti))
+    else:
+        raise ValueError("Misura numerica non riconosciuta.")
+    return {"definita": True, "valore": valore, "distanza": valore,
+            "scarti": scarti, "contributi": contributi}
