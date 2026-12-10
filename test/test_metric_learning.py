@@ -15,7 +15,8 @@ from metric_learning import (funzione_obiettivo, proiezione_simplesso,
                              matrice_categoriale, vincoli_coerenti, apprendi,
                              apprendi_json, matrice_ranghi, _obiettivo, _sottogradiente,
                              cerca_configurazione, riscala_vettori, riscala_colonna,
-                             parametri_riscalamento)
+                             parametri_riscalamento, statistiche_riscalamento,
+                             statistiche_riscalamento_json)
 
 # Espone le funzioni private soltanto nella VM di test, senza modificare
 # il codice di produzione o ricopiare le formule in JavaScript.
@@ -351,6 +352,18 @@ class TestApprendimento(unittest.TestCase):
         for v,m in (([],"none"),([1,math.nan],"zscore"),([1],"unknown")):
             with self.assertRaises(ValueError):riscala_colonna(v,m)
         with self.assertRaises(ValueError):riscala_vettori([[1],[1,2]],"none")
+
+    def test_statistiche_riscalamento(self):
+        s=statistiche_riscalamento([1,2,3,4])
+        self.assertEqual(s["media"],2.5)
+        self.assertClose(s["sigma"],math.sqrt(1.25))
+        self.assertEqual((s["mediana"],s["iqr"],s["minimo"],s["massimo"],s["massimoAssoluto"]),(2.5,1.5,1,4,4))
+        r=json.loads(statistiche_riscalamento_json(json.dumps({"a":[1,2,3,4],"b":[-2,-2]})))
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["risultato"]["a"],s)
+        self.assertEqual(r["risultato"]["b"]["sigma"],0)
+        self.assertEqual(r["risultato"]["b"]["iqr"],0)
+        self.assertFalse(json.loads(statistiche_riscalamento_json('{"a":[]}'))["ok"])
 
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),
