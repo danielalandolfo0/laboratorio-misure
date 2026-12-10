@@ -294,6 +294,37 @@
     return vectors.map((_,i)=>scaled.map(c=>c[i]));
   }
 
+  // Solo fallback: filtro preliminare sui dati grezzi, come nel nucleo Python.
+  function fullScatterRank(vectors,p) {
+    if(vectors.length<=p)return false;
+    const means=Array.from({length:p},(_,j)=>vectors.reduce((s,v)=>s+v[j],0)/vectors.length);
+    const A=means.map((_,i)=>means.map((__,j)=>vectors.reduce((s,v)=>s+(v[i]-means[i])*(v[j]-means[j]),0)));
+    let rank=0;
+    for(let j=0;j<p;j++){
+      let pivot=rank;
+      for(let i=rank+1;i<p;i++)if(Math.abs(A[i][j])>Math.abs(A[pivot][j]))pivot=i;
+      if(Math.abs(A[pivot][j])<1e-8)continue;
+      [A[rank],A[pivot]]=[A[pivot],A[rank]];
+      const value=A[rank][j];
+      for(let k=j;k<p;k++)A[rank][k]/=value;
+      for(let i=rank+1;i<p;i++){const factor=A[i][j];for(let k=j;k<p;k++)A[i][k]-=factor*A[rank][k];}
+      rank++;
+    }
+    return rank===p;
+  }
+  function filterDemoMeasures({vectors,candidateMeasures,dimension:p,binary=false}) {
+    if(!Number.isInteger(p)||p<1||vectors.some(v=>v.length!==p||v.some(x=>typeof x!=="number"||!Number.isFinite(x))))
+      throw Error("Vettori del blocco non validi.");
+    if(binary)return [...candidateMeasures];
+    const excluded=new Set();
+    if(p===1)for(const m of ["chebyshev","minkowski","mahalanobis"])excluded.add(m);
+    if(vectors.some(v=>v.some(x=>x<0)))for(const m of ["canberra","braycurtis","hellinger","jensen_shannon","aitchison"])excluded.add(m);
+    if(vectors.some(v=>v.some(x=>x<=0)))excluded.add("aitchison");
+    if(p>1&&candidateMeasures.includes("mahalanobis")&&!fullScatterRank(vectors,p))excluded.add("mahalanobis");
+    if(vectors.some(v=>v.every(x=>x===0)))excluded.add("cosine");
+    if(vectors.some(v=>v.every(x=>x===v[0])))excluded.add("correlation");
+    return candidateMeasures.filter(m=>!excluded.has(m));
+  }
   function mixedBlockMatrix(vectors,components) {
     if (!vectors.length || !components.length || vectors.some(v=>v.length!==components.length))
       throw Error("Componenti del blocco misto non compatibili con i vettori.");
@@ -418,5 +449,5 @@
     };
   }
 
-  window.LearningTrainer = Object.freeze({train,labels:LABELS,consistentConstraints});
+  window.LearningTrainer = Object.freeze({train,labels:LABELS,consistentConstraints,filterDemoMeasures});
 })();

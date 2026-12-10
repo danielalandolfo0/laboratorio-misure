@@ -222,29 +222,6 @@
     updateMeaningConfirm();
   }
 
-  function hasFullRank(group) {
-    const rows = LINNERUD.map(row => group.features.map(feature => row[feature.field][feature.index]));
-    const averages = group.features.map((_, column) => mean(rows.map(row => row[column])));
-    const matrix = group.features.map((_, i) => group.features.map((__, j) =>
-      rows.reduce((sum, row) => sum + (row[i] - averages[i]) * (row[j] - averages[j]), 0)));
-    let rank = 0;
-    for (let col = 0; col < group.features.length; col++) {
-      let pivot = rank;
-      for (let row = rank + 1; row < group.features.length; row++)
-        if (Math.abs(matrix[row][col]) > Math.abs(matrix[pivot][col])) pivot = row;
-      if (Math.abs(matrix[pivot][col]) < 1e-8) continue;
-      [matrix[rank], matrix[pivot]] = [matrix[pivot], matrix[rank]];
-      const value = matrix[rank][col];
-      for (let j = col; j < group.features.length; j++) matrix[rank][j] /= value;
-      for (let row = rank + 1; row < group.features.length; row++) {
-        const factor = matrix[row][col];
-        for (let j = col; j < group.features.length; j++) matrix[row][j] -= factor * matrix[rank][j];
-      }
-      rank++;
-    }
-    return rank === group.features.length;
-  }
-
   function addMeasures(target, catalogKey) {
     for (const measure of MEASURE_CATALOG[catalogKey].measures) target.add(measure);
   }
@@ -271,20 +248,6 @@
     return measures;
   }
 
-  function candidatesFor(group, answers) {
-    const values = group.features.flatMap(featureValues);
-    let measures = [...semanticCandidates(group, answers)];
-    if (group.features.length === 1) measures = measures.filter(id => !["chebyshev","minkowski","mahalanobis"].includes(id));
-    if (values.some(value => value < 0)) measures = measures.filter(id => !["canberra","braycurtis","hellinger","jensen_shannon","aitchison"].includes(id));
-    if (values.some(value => value <= 0)) measures = measures.filter(id => id !== "aitchison");
-    if (group.features.length > 1 && (LINNERUD.length <= group.features.length || !hasFullRank(group)))
-      measures = measures.filter(id => id !== "mahalanobis");
-    const rows = LINNERUD.map(row => group.features.map(feature => row[feature.field][feature.index]));
-    if (rows.some(row => row.every(value => value === 0))) measures = measures.filter(id => id !== "cosine");
-    if (rows.some(row => row.every(value => value === row[0]))) measures = measures.filter(id => id !== "correlation");
-    return measures;
-  }
-
   function missingAnswer(group, answers) {
     if (group.features.length === 1) return null;
     if (!answers.parts) return "la prima domanda";
@@ -302,16 +265,22 @@
       missingAnswer(group, state.semanticAnswers[group.key] || {}));
   }
 
-  function confirmMeaning() {
-    const entries = [];
+  async function confirmMeaning() {
+    const entries = [], richieste = [];
     for (const group of activeGroups()) {
       const answers = state.semanticAnswers[group.key] || {};
       const missing = missingAnswer(group, answers);
       if (missing) return 'Completa ' + missing + ' nel blocco “' + group.label + '”.';
-      const measures = candidatesFor(group, answers);
-      if (!measures.length) return 'Nessuna misura candidata per il blocco “' + group.label + '”.';
+      richieste.push({dimension:group.features.length,candidateMeasures:[...semanticCandidates(group,answers)],
+        vectors:LINNERUD.map(row=>group.features.map(f=>row[f.field][f.index]))});
       entries.push({id:group.key, label:group.label, columns:group.features.map(feature => feature.key),
-        semanticAnswers:{...answers}, scaling:state.scaling[group.key], candidateMeasures:measures});
+        semanticAnswers:{...answers}, scaling:state.scaling[group.key]});
+    }
+    const {risultato,motore} = await window.LearningPython.ammissibilita(richieste);
+    $("confirm-meaning").dataset.motore=motore;
+    for(let i=0;i<entries.length;i++){
+      if(!risultato[i].length)return 'Nessuna misura candidata per il blocco “' + entries[i].label + '”.';
+      entries[i].candidateMeasures=risultato[i];
     }
     state.candidateMeasures = entries;
     try {
@@ -504,17 +473,28 @@
     $("meaning-error").hidden = true;
   });
 
-  $("confirm-meaning").addEventListener("click", () => {
-    const error = confirmMeaning();
-    if (error) {
-      $("meaning-error").textContent = error;
-      $("meaning-error").hidden = false;
-      return;
+  $("confirm-meaning").addEventListener("click", async () => {
+    const button=$("confirm-meaning");
+    const controls=[...document.querySelectorAll("#learning-group-assignment-body select,#block-scaling-controls select,#meaning-controls input")];
+    const disabled=controls.map(c=>c.disabled);
+    controls.forEach(c=>c.disabled=true);
+    button.disabled=true;
+    button.textContent="Verifica delle misure…";
+    let success=false;
+    try{
+      const error=await confirmMeaning();
+      if(error)throw Error(error);
+      button.textContent="Significato confermato";
+      renderStep();
+      showStage("comparison-stage");
+      success=true;
+    }catch(error){
+      $("meaning-error").textContent=error.message;
+      $("meaning-error").hidden=false;
+    }finally{
+      controls.forEach((c,i)=>c.disabled=disabled[i]);
+      if(!success){button.textContent="Conferma e inizia i confronti";updateMeaningConfirm();}
     }
-    $("confirm-meaning").disabled = true;
-    $("confirm-meaning").textContent = "Significato confermato";
-    renderStep();
-    showStage("comparison-stage");
   });
 
   $("candidate-grid").addEventListener("click", event => {

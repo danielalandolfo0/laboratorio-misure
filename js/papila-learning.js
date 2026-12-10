@@ -53,27 +53,11 @@
     return questions;
   }
   function addMeasures(target,key) { for (const measure of MEASURE_CATALOG[key].measures) target.add(measure); }
-  function hasFullRank(columns,data) {
-    if (data.length <= columns.length) return false;
-    const vectors = data.map(row => columns.map(key => Number(row[key])));
-    const means = columns.map((_,j) => vectors.reduce((sum,row) => sum + row[j],0) / vectors.length);
-    const matrix = columns.map((_,i) => columns.map((__,j) => vectors.reduce((sum,row) => sum + (row[i]-means[i])*(row[j]-means[j]),0)));
-    let rank = 0;
-    for (let column=0; column<columns.length; column++) {
-      let pivot=rank;
-      for (let row=rank+1; row<columns.length; row++) if (Math.abs(matrix[row][column])>Math.abs(matrix[pivot][column])) pivot=row;
-      if (Math.abs(matrix[pivot][column])<1e-8) continue;
-      [matrix[rank],matrix[pivot]]=[matrix[pivot],matrix[rank]];
-      const value=matrix[rank][column];
-      for (let j=column;j<columns.length;j++) matrix[rank][j]/=value;
-      for (let row=rank+1;row<columns.length;row++) { const factor=matrix[row][column]; for(let j=column;j<columns.length;j++) matrix[row][j]-=factor*matrix[rank][j]; }
-      rank++;
-    }
-    return rank===columns.length;
-  }
-  function candidatesFor(group) {
+  function richiestaAmmissibilita(group) {
     const answers = meaningAnswers.get(group.name) || {};
-    if (isBinary(group.columns)) return answers.absence === "yes" ? ["hamming"] : answers.absence === "no" ? ["jaccard"] : ["hamming","jaccard"];
+    const binary=isBinary(group.columns);
+    if(binary)return {binary,dimension:group.columns.length,vectors:[],
+      candidateMeasures:answers.absence==="yes"?["hamming"]:answers.absence==="no"?["jaccard"]:["hamming","jaccard"]};
     const candidates = new Set();
     if (group.columns.length === 1) addMeasures(candidates,"numeric");
     else if (answers._skipped) for (const key of ["parts","temporal_aligned","temporal_flexible","profile_trend","numeric","profile_ratio","abundance"]) addMeasures(candidates,key);
@@ -93,16 +77,8 @@
       }
     }
     const data = rows.filter(row => group.columns.every(key => row[key] !== "" && Number.isFinite(Number(row[key]))));
-    const values = data.flatMap(row => group.columns.map(key => Number(row[key])));
-    let measures = [...candidates];
-    if (group.columns.length === 1) measures = measures.filter(id => !["chebyshev","minkowski","mahalanobis"].includes(id));
-    if (values.some(value => value < 0)) measures = measures.filter(id => !["canberra","braycurtis","hellinger","jensen_shannon","aitchison"].includes(id));
-    if (values.some(value => value <= 0)) measures = measures.filter(id => id !== "aitchison");
-    if (group.columns.length > 1 && !hasFullRank(group.columns,data)) measures = measures.filter(id => id !== "mahalanobis");
-    const vectors = data.map(row => group.columns.map(key => Number(row[key])));
-    if (vectors.some(vector => vector.every(value => value === 0))) measures = measures.filter(id => id !== "cosine");
-    if (vectors.some(vector => vector.every(value => value === vector[0]))) measures = measures.filter(id => id !== "correlation");
-    return measures;
+    return {dimension:group.columns.length,candidateMeasures:[...candidates],
+      vectors:data.map(row=>group.columns.map(key=>Number(row[key])))};
   }
   function renderMeaning() {
     const group = meaningGroups[meaningIndex];
@@ -265,12 +241,16 @@
     $("papila-candidates").innerHTML = current.map(card).join("");
     $("papila-next").disabled = true;
   }
-  $("papila-start").addEventListener("click", () => {
-    chosenGroups = meaningGroups.map(group => {
-      const binary = isBinary(group.columns);
-      const candidates = candidatesFor(group);
-      return {...group,candidates,scaling:binary ? "none" : scalings.get(group.name) || "minmax"};
-    });
+  $("papila-start").addEventListener("click", async () => {
+    const button=$("papila-start"), back=$("papila-question-back"), skip=$("papila-question-skip");
+    button.disabled=back.disabled=skip.disabled=true;
+    button.textContent="Verifica delle misure…";
+    try{
+      const richieste=meaningGroups.map(richiestaAmmissibilita);
+      const {risultato,motore}=await window.LearningPython.ammissibilita(richieste);
+      button.dataset.motore=motore;
+      chosenGroups=meaningGroups.map((group,i)=>({...group,candidates:risultato[i],
+        scaling:richieste[i].binary?"none":scalings.get(group.name)||"minmax"}));
     const empty = chosenGroups.find(group => !group.candidates.length);
     if (empty) {
       $("papila-meaning-error").textContent = "Nessuna misura è compatibile con i dati del blocco “" + empty.name + "”. Controlla il blocco o il riscalamento.";
@@ -286,6 +266,13 @@
     rows = complete; rows.forEach((row,index) => { row._learningId = index + 1; });
     answers = []; step = 0; used.clear(); report("");
     stage("papila-comparison"); render();
+    }catch(error){
+      $("papila-meaning-error").textContent=error.message;
+      $("papila-meaning-error").hidden=false;
+    }finally{
+      button.disabled=back.disabled=skip.disabled=false;
+      button.textContent="Inizia i confronti";
+    }
   });
   $("papila-candidates").addEventListener("click", event => {
     const button = event.target.closest(".candidate-card"); if (!button) return;

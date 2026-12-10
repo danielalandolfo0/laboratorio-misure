@@ -54,6 +54,8 @@ const {chromium} = require("playwright");
     }
     assert.ok(answered>=4);
     await page.locator("#papila-start").click();
+    await page.locator("#papila-comparison").waitFor({state:"visible"});
+    assert.equal(await page.locator("#papila-start").getAttribute("data-motore"),"python");
     await page.evaluate(()=>{
       const py=window.LearningPython;
       window.LearningTrainer={train(){throw Error("Fallback JS inatteso");}};

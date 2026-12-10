@@ -37,6 +37,8 @@ const cfg={rowIds:[1,2,3],blocks:[{id:"b",label:"Blocco",vectors:[[0],[1],[4]],c
       await select("abundance","no");
     }
     await page.locator("#confirm-meaning").click();
+    await page.locator("#comparison-stage").waitFor({state:"visible"});
+    assert.equal(await page.locator("#confirm-meaning").getAttribute("data-motore"),"python");
     await page.evaluate(()=>{
       const py=window.LearningPython;
       window.LearningTrainer={train(){throw Error("Fallback JS inatteso");}};
@@ -77,6 +79,9 @@ const cfg={rowIds:[1,2,3],blocks:[{id:"b",label:"Blocco",vectors:[[0],[1],[4]],c
     await fallback.locator('#learning-scaling-body[data-motore="javascript"]').waitFor({state:"visible"});
     assert.match(await fallback.locator('.method-params[data-feature="chins"]').innerText(),/media/);
     const r=await fallback.evaluate(c=>window.LearningPython.train({...c,blocks:c.blocks.map(b=>({...b,scaling:"minmax"}))}),cfg);
+    const admiss=await fallback.evaluate(()=>window.LearningPython.ammissibilita([{vectors:[[1],[2]],dimension:1,candidateMeasures:["manhattan","mahalanobis"]}]));
+    assert.equal(admiss.motore,"javascript");
+    assert.deepEqual(admiss.risultato,[["manhattan"]]);
     assert.equal(r.motore,"javascript");
     assert.equal(r.risultato.respected,1);
     await fallback.close();
