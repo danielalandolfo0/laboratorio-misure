@@ -307,8 +307,12 @@
         "manhattan", "euclidean", "chebyshev", "minkowski",
         "weighted_minkowski", "standardized_euclidean"
       ].includes(tipo);
+      const altreNumeriche = tipoDati === "numeric" && [
+        "mahalanobis", "canberra", "bray_curtis", "chi_square"
+      ].includes(tipo);
       const calcolaPython = tipoDati === "binary" ? window.Preprocessing?.calcolaBinaria
-        : minkowski ? window.Preprocessing?.calcolaMinkowski : null;
+        : minkowski ? window.Preprocessing?.calcolaMinkowski
+        : altreNumeriche ? window.Preprocessing?.calcolaAltreNumeriche : null;
       if (calcolaPython) {
         aggiornaTesti(parametri);
         $("result").textContent = "Calcolo…";

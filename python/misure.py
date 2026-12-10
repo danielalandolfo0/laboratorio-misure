@@ -209,19 +209,124 @@ def calcola_minkowski(tipo: str, x: Sequence, y: Sequence,
             "scarti": scarti, "contributi": contributi}
 
 
-def calcola_minkowski_json(tipo: str, x_json: str, y_json: str,
-                          parametri_json: str) -> str:
+def _risultato_numerico_json(calcola, tipo: str, x_json: str, y_json: str,
+                             parametri_json: str) -> str:
     """Trasmette la distanza e i contributi, senza produrre JSON non valido."""
     import json
     try:
-        risultato = calcola_minkowski(tipo, json.loads(x_json), json.loads(y_json),
-                                      json.loads(parametri_json))
+        risultato = calcola(tipo, json.loads(x_json), json.loads(y_json),
+                            json.loads(parametri_json))
         for chiave in ("valore", "distanza"):
-            if not math.isfinite(risultato[chiave]):
+            if risultato.get(chiave) is not None and not math.isfinite(risultato[chiave]):
                 risultato[chiave] = None
         for chiave in ("scarti", "contributi"):
-            risultato[chiave] = [v if math.isfinite(v) else None
-                                 for v in risultato[chiave]]
+            if chiave in risultato:
+                risultato[chiave] = [v if math.isfinite(v) else None
+                                     for v in risultato[chiave]]
         return json.dumps({"ok": True, "risultato": risultato}, allow_nan=False)
     except (ValueError, TypeError, OverflowError) as errore:
         return json.dumps({"ok": False, "errore": str(errore)})
+
+
+# Altre dissimilarità numeriche del calcolatore.
+def cholesky(matrice, dimensione):
+    """Fattorizzazione S = L L^T con le tolleranze del calcolatore JS."""
+    p = dimensione
+    if (not isinstance(matrice, (list, tuple)) or len(matrice) != p
+            or any(not isinstance(r, (list, tuple)) or len(r) != p
+                   for r in matrice)):
+        raise ValueError(f"La matrice S deve avere dimensione {p}×{p}.")
+    if any(not _numero_finito(v) for r in matrice for v in r):
+        raise ValueError("La matrice S deve contenere soltanto valori finiti.")
+    scala = max(1.0, *(abs(v) for r in matrice for v in r))
+    tolleranza = 1e-10 * scala
+    for i in range(p):
+        for j in range(i + 1, p):
+            if abs(matrice[i][j] - matrice[j][i]) > tolleranza:
+                raise ValueError("La matrice S deve essere simmetrica.")
+    L = [[0.0] * p for _ in range(p)]
+    for i in range(p):
+        for j in range(i + 1):
+            residuo = float(matrice[i][j])
+            for k in range(j):
+                residuo -= L[i][k] * L[j][k]
+            if i == j:
+                if not residuo > tolleranza:
+                    raise ValueError("La matrice S deve essere definita positiva.")
+                L[i][j] = math.sqrt(residuo)
+            else:
+                L[i][j] = residuo / L[j][j]
+    return L
+
+
+def calcola_altre_numeriche(tipo: str, x: Sequence, y: Sequence,
+                             parametri: dict | None = None) -> dict:
+    """Mahalanobis, Canberra, Bray-Curtis e chi-quadrato simmetrica.
+
+    Per Bray-Curtis il doppio zero resta non definito nel calcolatore,
+    senza alterare la convenzione eventualmente scelta nel percorso CSV.
+    """
+    _valida_vettori(x, y)
+    parametri = {} if parametri is None else parametri
+    x, y = [float(v) for v in x], [float(v) for v in y]
+    scarti = [abs(a - b) for a, b in zip(x, y)]
+    if tipo == "mahalanobis":
+        L = cholesky(parametri.get("matrice"), len(x))
+        z = []
+        for i, (a, b) in enumerate(zip(x, y)):
+            residuo = a - b
+            for k in range(i):
+                residuo -= L[i][k] * z[k]
+            z.append(residuo / L[i][i])
+        contributi = [_potenza_non_negativa(v, 2) for v in z]
+        valore = math.hypot(*z)
+    elif tipo == "canberra":
+        contributi = []
+        for a, b in zip(x, y):
+            scala = max(abs(a), abs(b))
+            if scala == 0:
+                contributi.append(0.0)
+            else:
+                aa, bb = a / scala, b / scala
+                contributi.append(abs(aa - bb) / (abs(aa) + abs(bb)))
+        valore = math.fsum(contributi)
+    elif tipo == "bray_curtis":
+        if any(v < 0 for v in (*x, *y)):
+            raise ValueError("Bray–Curtis richiede coordinate non negative.")
+        scala = max(*x, *y)
+        contributi = scarti[:]
+        if scala == 0:
+            return {"definita": False, "valore": None, "contributi": contributi,
+                    "messaggio": "Bray–Curtis non è definita per due vettori entrambi nulli."}
+        numeratore = math.fsum(abs(a / scala - b / scala) for a, b in zip(x, y))
+        denominatore = math.fsum(a / scala + b / scala for a, b in zip(x, y))
+        valore = numeratore / denominatore
+    elif tipo == "chi_square":
+        if any(v < 0 for v in (*x, *y)):
+            raise ValueError("La distanza χ² simmetrica richiede coordinate non negative.")
+        # Calcolo la radice di ogni termine prima dell'aggregazione.
+        # |a-b| / sqrt(a+b) = sqrt(s) * |a/s-b/s| / sqrt(a/s+b/s).
+        radici = []
+        for a, b in zip(x, y):
+            scala = max(a, b)
+            if scala == 0:
+                radici.append(0.0)
+            else:
+                aa, bb = a / scala, b / scala
+                radici.append(math.sqrt(scala) * abs(aa - bb) / math.sqrt(aa + bb))
+        contributi = [_potenza_non_negativa(v, 2) for v in radici]
+        valore = math.hypot(*radici)
+    else:
+        raise ValueError("Misura numerica non riconosciuta.")
+    return {"definita": True, "valore": valore, "distanza": valore,
+            "scarti": scarti, "contributi": contributi}
+
+
+def calcola_minkowski_json(tipo: str, x_json: str, y_json: str,
+                          parametri_json: str) -> str:
+    return _risultato_numerico_json(calcola_minkowski, tipo, x_json, y_json, parametri_json)
+
+
+def calcola_altre_numeriche_json(tipo: str, x_json: str, y_json: str,
+                                parametri_json: str) -> str:
+    return _risultato_numerico_json(calcola_altre_numeriche, tipo, x_json, y_json, parametri_json)
