@@ -46,3 +46,61 @@ def ranghi_medi(vettore):
             ranghi[ordinati[k]] = rango
         i = h
     return ranghi
+
+
+def norma_pesata_logaritmica(scarti, q, pesi):
+    """Norma di Minkowski pesata, senza normalizzazione dei pesi.
+
+    Presuppone q >= 1, pesi finiti positivi e scarti non negativi.
+    Restituisce inf se la norma non è rappresentabile. I chiamanti
+    decidono come gestire il valore non finito.
+    """
+    massimo = max(scarti, default=0.0)
+    if massimo == 0:
+        return 0.0
+    if not math.isfinite(massimo):
+        return math.inf
+    log_massimo = math.log(massimo)
+    log_termini = [
+        math.log(w) + q * (math.log(d) - log_massimo)
+        for w, d in zip(pesi, scarti) if d > 0
+    ]
+    riferimento = max(log_termini)
+    log_somma = riferimento + math.log(
+        math.fsum(math.exp(t - riferimento) for t in log_termini)
+    )
+    try:
+        return math.exp(log_massimo + log_somma / q)
+    except OverflowError:
+        return math.inf
+
+
+def contributi_canberra(x, y):
+    """Termini della Canberra, con 0/0 posto a zero.
+
+    Riscalamento per coordinata per evitare overflow del denominatore.
+    """
+    termini = []
+    for a, b in zip(x, y):
+        scala = max(abs(a), abs(b))
+        if scala == 0:
+            termini.append(0.0)
+        else:
+            aa, bb = a / scala, b / scala
+            termini.append(abs(aa-bb)/(abs(aa)+abs(bb)))
+    return termini
+
+
+def rapporto_bray_curtis(x, y):
+    """Rapporto stabile per coordinate non negative.
+
+    None rappresenta il doppio zero; il chiamante decide la convenzione.
+    """
+    scala = max((max(abs(a), abs(b)) for a,b in zip(x,y)), default=0.0)
+    if scala == 0:
+        return None
+    numeratore = math.fsum(abs(a/scala-b/scala) for a,b in zip(x,y))
+    denominatore = math.fsum(a/scala+b/scala for a,b in zip(x,y))
+    if denominatore == 0:
+        raise ValueError("Il denominatore di Bray–Curtis non è positivo.")
+    return numeratore/denominatore
