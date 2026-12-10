@@ -157,3 +157,33 @@ def damerau_levenshtein(a,b, *, matrice=False):
         ultima_riga[a[i-1]] = i
     valore = H[n+1][m+1]
     return {"valore":valore,"matrice":[r[1:] for r in H[1:]]} if matrice else valore
+
+
+def kendall_conteggi(x,y, *, prodotto_legacy=False):
+    """Conteggi C, D, Tx, Ty; esclude i pari merito congiunti.
+
+    prodotto_legacy conserva temporaneamente il confronto tramite
+    prodotto degli scarti del CSV, anche in caso di underflow.
+    """
+    C = D = Tx = Ty = 0
+    for i in range(len(x)-1):
+        for j in range(i+1,len(x)):
+            sx = (x[i]>x[j])-(x[i]<x[j])
+            sy = (y[i]>y[j])-(y[i]<y[j])
+            if sx == sy == 0:
+                continue
+            if sx == 0:
+                Tx += 1
+            elif sy == 0:
+                Ty += 1
+            elif ((x[i]-x[j])*(y[i]-y[j])>0 if prodotto_legacy else sx==sy):
+                C += 1
+            else:
+                D += 1
+    return C,D,Tx,Ty
+
+
+def kendall_da_conteggi(C,D,Tx,Ty):
+    """Tau-b; None se il denominatore è nullo."""
+    denominatore = math.sqrt((C+D+Tx)*(C+D+Ty))
+    return max(-1.0,min(1.0,(C-D)/denominatore)) if denominatore else None

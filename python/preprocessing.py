@@ -15,7 +15,8 @@ import sys
 from typing import Any
 from matematica_base import (quantile_lineare as quantile, media_dev_std, ranghi_medi as _ranghi_medi,
                              norma_pesata_logaritmica, contributi_canberra, rapporto_bray_curtis,
-                             discordanza_simboli, levenshtein, damerau_levenshtein)
+                             discordanza_simboli, levenshtein, damerau_levenshtein,
+                             kendall_conteggi, kendall_da_conteggi)
 
 
 MANCANTI = {"", "na", "n/a", "null", "?"}
@@ -5501,31 +5502,7 @@ def _kendall_tau_b(x: list[float], y: list[float]) -> float | None:
     """
     if len(x) != len(y) or len(x) < 2:
         return None
-    concordanti = discordanti = pari_solo_x = pari_solo_y = 0
-    for i in range(len(x)):
-        for j in range(i + 1, len(x)):
-            dx = x[i] - x[j]
-            dy = y[i] - y[j]
-            if dx == 0 and dy == 0:
-                continue
-            if dx == 0:
-                pari_solo_x += 1
-            elif dy == 0:
-                pari_solo_y += 1
-            elif dx * dy > 0:
-                concordanti += 1
-            else:
-                discordanti += 1
-    denominatore = math.sqrt(
-        (concordanti + discordanti + pari_solo_x)
-        * (concordanti + discordanti + pari_solo_y)
-    )
-    if denominatore == 0:
-        return None
-    return max(-1.0, min(1.0, (concordanti - discordanti) / denominatore))
-
-
-
+    return kendall_da_conteggi(*kendall_conteggi(x,y,prodotto_legacy=True))
 
 
 

@@ -8,7 +8,8 @@ import math
 from collections.abc import Sequence
 from matematica_base import (ranghi_medi, norma_pesata_logaritmica as _norma_pesata_stabile,
                              contributi_canberra, rapporto_bray_curtis,
-                             discordanza_simboli, levenshtein, damerau_levenshtein)
+                             discordanza_simboli, levenshtein, damerau_levenshtein,
+                             kendall_conteggi, kendall_da_conteggi)
 
 
 def _numero_finito(valore):
@@ -352,26 +353,9 @@ def calcola_correlazione(tipo: str, x: Sequence, y: Sequence,
             messaggio = ("Spearman non è definita se almeno uno dei due vettori "
                          "assegna lo stesso rango a tutte le coordinate.")
         else:
-            C = D = Tx = Ty = 0
-            for i in range(len(x) - 1):
-                for h in range(i + 1, len(x)):
-                    sx = (x[i] > x[h]) - (x[i] < x[h])
-                    sy = (y[i] > y[h]) - (y[i] < y[h])
-                    if sx == sy == 0:
-                        continue
-                    if sx == 0:
-                        Tx += 1
-                    elif sy == 0:
-                        Ty += 1
-                    elif sx == sy:
-                        C += 1
-                    else:
-                        D += 1
+            C,D,Tx,Ty = kendall_conteggi(x,y)
             dettagli["conteggiRango"] = {"C": C, "D": D, "Tx": Tx, "Ty": Ty}
-            denominatore = math.sqrt((C + D + Tx) * (C + D + Ty))
-            valore = (C - D) / denominatore if denominatore else None
-            if valore is not None:
-                valore = max(-1.0, min(1.0, valore))
+            valore = kendall_da_conteggi(C,D,Tx,Ty)
             messaggio = "Kendall τb non è definito perché non vi sono abbastanza coppie confrontabili."
     else:
         raise ValueError("Misura numerica non riconosciuta.")
