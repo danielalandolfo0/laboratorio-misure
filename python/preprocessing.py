@@ -14,7 +14,8 @@ import re
 import sys
 from typing import Any
 from matematica_base import (quantile_lineare as quantile, media_dev_std, ranghi_medi as _ranghi_medi,
-                             norma_pesata_logaritmica, contributi_canberra, rapporto_bray_curtis)
+                             norma_pesata_logaritmica, contributi_canberra, rapporto_bray_curtis,
+                             discordanza_simboli, levenshtein, damerau_levenshtein)
 
 
 MANCANTI = {"", "na", "n/a", "null", "?"}
@@ -5472,57 +5473,12 @@ def _correlazione_pearson(x: list[float], y: list[float]) -> float | None:
 
 
 def _levenshtein_normalizzata(a: str, b: str) -> float:
-    if not a and not b:
-        return 0.0
-    precedente = list(range(len(b) + 1))
-    for indice_a, carattere_a in enumerate(a, start=1):
-        corrente = [indice_a]
-        for indice_b, carattere_b in enumerate(b, start=1):
-            corrente.append(min(
-                corrente[-1] + 1,
-                precedente[indice_b] + 1,
-                precedente[indice_b - 1] + (carattere_a != carattere_b),
-            ))
-        precedente = corrente
-    return precedente[-1] / max(len(a), len(b))
-
+    return levenshtein(a,b)/max(len(a),len(b)) if a or b else 0.0
 
 
 def _damerau_levenshtein_normalizzata(a: str, b: str) -> float:
-    """Damerau–Levenshtein completa, non Optimal String Alignment.
-
-    Il costo minimo è diviso per max(len(a),len(b)). Per due stringhe
-    vuote la dissimilarità è posta a zero, come per Levenshtein.
-    """
-    n, m = len(a), len(b)
-    if not max(n, m):
-        return 0.0
-    infinito = n + m
-    matrice = [[0] * (m + 2) for _ in range(n + 2)]
-    matrice[0][0] = infinito
-    for i in range(n + 1):
-        matrice[i + 1][0] = infinito
-        matrice[i + 1][1] = i
-    for j in range(m + 1):
-        matrice[0][j + 1] = infinito
-        matrice[1][j + 1] = j
-    ultima_riga: dict[str, int] = {}
-    for i in range(1, n + 1):
-        ultima_colonna = 0
-        for j in range(1, m + 1):
-            i1 = ultima_riga.get(b[j - 1], 0)
-            j1 = ultima_colonna
-            costo = int(a[i - 1] != b[j - 1])
-            if costo == 0:
-                ultima_colonna = j
-            matrice[i + 1][j + 1] = min(
-                matrice[i][j] + costo,
-                matrice[i + 1][j] + 1,
-                matrice[i][j + 1] + 1,
-                matrice[i1][j1] + (i - i1 - 1) + 1 + (j - j1 - 1),
-            )
-        ultima_riga[a[i - 1]] = i
-    return matrice[n + 1][m + 1] / max(n, m)
+    """Edit completo normalizzato per la lunghezza massima."""
+    return damerau_levenshtein(a,b)/max(len(a),len(b)) if a or b else 0.0
 
 
 def _hamming_normalizzata(a: str, b: str) -> float:
@@ -5534,7 +5490,7 @@ def _hamming_normalizzata(a: str, b: str) -> float:
         )
     if not a:
         return 0.0
-    return sum(x != y for x, y in zip(a, b)) / len(a)
+    return sum(discordanza_simboli(a,b)) / len(a)
 
 
 def _kendall_tau_b(x: list[float], y: list[float]) -> float | None:
