@@ -19,7 +19,11 @@
     const pyodide = await loadPyodide({
       indexURL: "https://cdn.jsdelivr.net/pyodide/v0.29.0/full/"
     });
-    const risposta = await fetch("python/preprocessing.py?v=20261116-misure1", { cache: "no-cache" });
+    // Scrivi il modulo comune nella FS Python prima di importare i motori.
+    const comune = await fetch("python/matematica_base.py?v=20261210-common1", {cache:"no-cache"});
+    if (!comune.ok) throw Error("Modulo matematico comune non disponibile.");
+    pyodide.FS.writeFile("matematica_base.py", await comune.text());
+    const risposta = await fetch("python/preprocessing.py?v=20261210-common1", { cache: "no-cache" });
     if (!risposta.ok) throw new Error("Non è stato possibile caricare il modulo Python di preprocessing.");
     await pyodide.runPythonAsync(await risposta.text());
     anteprimaImportazionePython = pyodide.globals.get("anteprima_importazione_json");
@@ -112,7 +116,7 @@
   // riutilizzando l'interprete Python del CSV.
   async function caricaMisure() {
     await ready;
-    const risposta = await fetch("python/misure.py?v=20261210-stringhe1", {cache: "no-cache"});
+    const risposta = await fetch("python/misure.py?v=20261210-common1", {cache: "no-cache"});
     if (!risposta.ok) throw new Error("Non è stato possibile caricare le misure Python.");
     const codice = await risposta.text();
     // Namespace separato per non alterare le funzioni del preprocessing.

@@ -6,6 +6,7 @@ La gestione dei dati mancanti dei CSV resta nel motore di preprocessing.
 """
 import math
 from collections.abc import Sequence
+from matematica_base import ranghi_medi
 
 
 def _numero_finito(valore):
@@ -363,22 +364,6 @@ def _centra_stabile(vettore):
 def coefficiente_pearson(x, y):
     """Pearson come coseno dei profili centrati; None se costanti."""
     return _coseno_stabile(_centra_stabile(x), _centra_stabile(y))
-
-
-def ranghi_medi(vettore):
-    """Ranghi crescenti, indicizzati da 1, con rango medio per pari merito."""
-    ordinati = sorted(range(len(vettore)), key=vettore.__getitem__)
-    ranghi = [0.0] * len(vettore)
-    i = 0
-    while i < len(ordinati):
-        h = i + 1
-        while h < len(ordinati) and vettore[ordinati[h]] == vettore[ordinati[i]]:
-            h += 1
-        rango = (i + 1 + h) / 2
-        for k in range(i, h):
-            ranghi[ordinati[k]] = rango
-        i = h
-    return ranghi
 
 
 def calcola_correlazione(tipo: str, x: Sequence, y: Sequence,

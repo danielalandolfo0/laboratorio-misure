@@ -438,6 +438,29 @@ class TestApprendimento(unittest.TestCase):
              text=True,capture_output=True,check=True)
         self.assertEqual(json.loads(esito.stdout),risultati)
 
+    def test_primitive_condivise(self):
+        import matematica_base as base
+        import preprocessing as csv
+        import misure as calcolatore
+        import metric_learning as demo
+        self.assertIs(csv.quantile,base.quantile_lineare)
+        self.assertIs(demo.quantile_lineare,base.quantile_lineare)
+        self.assertIs(csv._ranghi_medi,base.ranghi_medi)
+        self.assertIs(calcolatore.ranghi_medi,base.ranghi_medi)
+        self.assertIs(csv.media_dev_std,base.media_dev_std)
+        self.assertIs(demo.media_dev_std,base.media_dev_std)
+        self.assertIsNone(base.quantile_lineare([],0.5))
+        self.assertEqual(base.quantile_lineare([7],0.25),7)
+        self.assertEqual(base.quantile_lineare([1,2,3,4],0.25),1.75)
+        self.assertEqual(base.ranghi_medi([5,2,2,9,5]),[3.5,1.5,1.5,5,3.5])
+        self.assertEqual(base.ranghi_medi([]),[])
+        for valori in ([1.,2.,3.,4.],[-5.,-5.,-5.],[1e15,1.,-1e15,0.1]):
+            mu=sum(valori)/len(valori)
+            sigma=math.sqrt(sum((v-mu)**2 for v in valori)/len(valori))
+            self.assertEqual(base.media_dev_std(valori),(mu,sigma))
+            self.assertEqual((csv.statistiche(valori)["media"],csv.statistiche(valori)["deviazione"]),(mu,sigma))
+            self.assertEqual(demo.parametri_riscalamento(valori,"zscore"),base.media_dev_std(valori,demo._somma))
+
     def test_input_invalidi(self):
         for args in (([],0), ([[1,2]],1), ([[math.nan]],1),
                      ([[1]],1,-1,.01), ([[1]],1,.05,-1)):
