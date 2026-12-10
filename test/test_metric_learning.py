@@ -529,7 +529,17 @@ class TestApprendimento(unittest.TestCase):
         for x,y in (([1,1,2],[1,2,2]),([1,2,3],[3,2,1]),([1,1],[2,3])):
             self.assertEqual(csv._kendall_tau_b(x,y),calc.calcola_correlazione("kendall_tau_b",x,y)["valore"])
         self.assertEqual(base.kendall_conteggi([0.,1e-200],[0.,1e-200]),(1,0,0,0))
-        self.assertEqual(base.kendall_conteggi([0.,1e-200],[0.,1e-200],prodotto_legacy=True),(0,1,0,0))
+        # Un prodotto di scarti può arrotondarsi a zero: l'ordine no.
+        for scala in (1e-200, 1e-300, 5e-324, 1e308):
+            x = [0.,scala]
+            for y,atteso in ((x,1.),(x[::-1],-1.)):
+                self.assertEqual(csv._kendall_tau_b(x,y),atteso)
+                self.assertEqual(calc.calcola_correlazione("kendall_tau_b",x,y)["valore"],atteso)
+                self.assertEqual(csv._distanza_specializzata(
+                    x,y,"Dissimilarità di Kendall τ-b"),(1-atteso)/2)
+        self.assertEqual(csv._kendall_tau_b([-1e308,1e308],[-1e308,1e308]),1.)
+        self.assertIsNone(csv._kendall_tau_b([0.,0.],[0.,1e-300]))
+        self.assertAlmostEqual(csv._kendall_tau_b([0.,0.,1e-300],[0.,1e-300,1e-300]),.5)
 
     def test_correlazioni_condivise(self):
         import matematica_base as base
