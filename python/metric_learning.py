@@ -4,12 +4,14 @@ Prima fase: loss e ottimizzazione dei pesi, a parità di modello e
 algoritmo con js/metric-learning.js. Non contiene logica di interfaccia.
 """
 import math
+from time import perf_counter
 from collections.abc import Sequence
 
 GAMMA = 0.05
 LAMBDA = 0.01
 ITERAZIONI = 1800
 PASSO_INIZIALE = 0.18
+_PASSI = tuple(PASSO_INIZIALE / math.sqrt(t + 1) for t in range(ITERAZIONI))
 
 
 def _somma(valori):
@@ -21,7 +23,10 @@ def _somma(valori):
 
 
 def _prodotto_scalare(a, b):
-    return _somma(x * y for x, y in zip(a, b))
+    totale = 0.0
+    for x, y in zip(a, b):
+        totale += x * y
+    return totale
 
 
 def _finito(v):
@@ -50,6 +55,11 @@ def proiezione_simplesso(valori: Sequence[float]) -> list[float]:
     """
     if not valori or any(not _finito(v) for v in valori):
         raise ValueError("La proiezione richiede un vettore finito non vuoto.")
+    return _proietta(valori)
+
+
+def _proietta(valori):
+    # Il ciclo interno riceve vettori già validati.
     ordinati = sorted(valori, reverse=True)
     parziale = 0.0
     rho = 0
@@ -121,16 +131,38 @@ def ottimizza_pesi(deltas: Sequence[Sequence[float]], dimensione: int,
     non si certifica che il minimo globale sia stato raggiunto.
     """
     _valida_problema(deltas, dimensione, gamma, lambda_)
-    pesi = [1 / dimensione] * dimensione
+    uniforme = 1 / dimensione
+    pesi = [uniforme] * dimensione
     migliori = pesi[:]
-    minimo = _obiettivo(pesi, deltas, gamma, lambda_)
-    for t in range(ITERAZIONI):
-        gradiente = _sottogradiente(pesi, deltas, gamma, lambda_)
-        passo = PASSO_INIZIALE / math.sqrt(t + 1)
-        pesi = proiezione_simplesso([w - passo * g for w, g in zip(pesi, gradiente)])
-        valore = _obiettivo(pesi, deltas, gamma, lambda_)
-        if valore < minimo:
-            minimo = valore
+    if not deltas:
+        return {"weights": migliori, "objective": 0.0}
+    m = len(deltas)
+    # Questi coefficienti non dipendono da w.
+    medie_delta = [[v / m for v in delta] for delta in deltas]
+
+    def margini(w):
+        return [gamma + _prodotto_scalare(w, delta) for delta in deltas]
+
+    def valore(w, h):
+        hinge = _somma(max(0.0, v) for v in h) / m
+        return hinge + lambda_ * _somma((v - uniforme)**2 for v in w)
+
+    h = margini(pesi)
+    minimo = valore(pesi, h)
+    for passo in _PASSI:
+        # Riusa gli stessi margini della loss precedente per il sottogradiente.
+        gradiente = [0.0] * dimensione
+        for v, delta_medio in zip(h, medie_delta):
+            if v > 0:
+                for r in range(dimensione):
+                    gradiente[r] += delta_medio[r]
+        for r in range(dimensione):
+            gradiente[r] += 2 * lambda_ * (pesi[r] - uniforme)
+        pesi = _proietta([w - passo * g for w, g in zip(pesi, gradiente)])
+        h = margini(pesi)
+        corrente = valore(pesi, h)
+        if corrente < minimo:
+            minimo = corrente
             migliori = pesi[:]
     return {"weights": migliori, "objective": minimo}
 
@@ -467,8 +499,13 @@ def cerca_configurazione(gruppi, vincoli, indici, gamma=GAMMA, lambda_=LAMBDA):
 def matrice_aggregata(matrici, pesi):
     """D(i,j) = sum_r w_r D_r(i,j), con matrici già normalizzate."""
     n = len(matrici[0])
-    return [[_somma(w * M[i][j] for w,M in zip(pesi,matrici))
-             for j in range(n)] for i in range(n)]
+    D = [[0.0] * n for _ in range(n)]
+    # Accumula nello stesso ordine dei blocchi, senza ricreare zip a ogni cella.
+    for w, M in zip(pesi, matrici):
+        for riga, valori in zip(D, M):
+            for j, v in enumerate(valori):
+                riga[j] += w * v
+    return D
 
 
 def matrice_ranghi(matrice, identificatori):
@@ -494,12 +531,13 @@ def matrice_ranghi(matrice, identificatori):
     return risultato
 
 
-def apprendi(configurazione: dict) -> dict:
+def apprendi(configurazione: dict, profilo=None) -> dict:
     """Apprende una dissimilarità dai confronti tra tre istanze.
 
     Input e output replicano il contratto del trainer dei tre dataset.
     Non contiene logica di visualizzazione.
     """
+    t0 = perf_counter()
     ids = configurazione["rowIds"]
     blocchi = configurazione["blocks"]
     risposte = configurazione["answers"]
@@ -519,17 +557,36 @@ def apprendi(configurazione: dict) -> dict:
     vincoli = vincoli_coerenti(risposte)
     if not vincoli["retained"]:
         raise ValueError("Le scelte producono soltanto disuguaglianze contraddittorie.")
+    t1 = perf_counter()
     gruppi = _prepara_blocchi(blocchi,len(ids))
+    t2 = perf_counter()
     migliore, totale = cerca_configurazione(gruppi,vincoli["retained"],indici,gamma,lambda_)
+    t3 = perf_counter()
     scelta = [gruppi[r][j] for r,j in enumerate(migliore["choice"])]
     pesi = migliore["weights"]
     D = matrice_aggregata([o["matrix"] for o in scelta],pesi)
+    t4 = perf_counter()
     rispettate = 0
     for risposta in risposte:
         a,b = (indici[v] for v in risposta["chosen"])
         c = indici[risposta["excluded"]]
         if D[a][b] <= D[a][c] + TOLLERANZA and D[a][b] <= D[b][c] + TOLLERANZA:
             rispettate += 1
+    ranghi = matrice_ranghi(D,ids)
+    t5 = perf_counter()
+    if profilo is not None:
+        profilo.update({
+            "validazione_ms": (t1-t0)*1000,
+            "matrici_ms": (t2-t1)*1000,
+            "ottimizzazione_ms": (t3-t2)*1000,
+            "aggregazione_ms": (t4-t3)*1000,
+            "ranghi_e_scelte_ms": (t5-t4)*1000,
+            "totale_ms": (t5-t0)*1000,
+            "istanze": len(ids),
+            "blocchi": len(blocchi),
+            "matrici_candidate": sum(len(g) for g in gruppi),
+            "configurazioni": totale,
+        })
     return {
         "blocks": [{"id": blocco["id"], "label": blocco["label"],
                     "measure": opt["measure"],
@@ -542,7 +599,7 @@ def apprendi(configurazione: dict) -> dict:
         "searchStrategy": "exhaustive" if totale <= SOGLIA_CONFIGURAZIONI else "coordinate_multistart",
         "constraintsUsed": len(vincoli["retained"]),
         "contradictoryConstraintsRemoved": vincoli["removed"],
-        "rowIds": list(ids), "rankMatrix": matrice_ranghi(D,ids),
+        "rowIds": list(ids), "rankMatrix": ranghi,
     }
 
 
@@ -550,7 +607,8 @@ def apprendi_json(configurazione_json: str) -> str:
     """Interfaccia JSON predisposta per Pyodide."""
     import json
     try:
-        risultato = apprendi(json.loads(configurazione_json))
-        return json.dumps({"ok": True, "risultato": risultato}, allow_nan=False)
+        profilo = {}
+        risultato = apprendi(json.loads(configurazione_json), profilo)
+        return json.dumps({"ok": True, "risultato": risultato, "profilo": profilo}, allow_nan=False)
     except (ValueError, KeyError, TypeError, IndexError, OverflowError) as errore:
         return json.dumps({"ok": False, "errore": str(errore)})

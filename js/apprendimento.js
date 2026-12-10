@@ -455,6 +455,7 @@
   }
 
   $("confirm-blocks").addEventListener("click", () => {
+    void window.LearningPython.prepara();
     $("confirm-blocks").disabled = true;
     $("confirm-blocks").textContent = "Blocchi confermati";
     showStage("scaling-stage");
