@@ -265,47 +265,55 @@ collaudo è evidenza di regressione, non prova formale della
 correttezza matematica su tutti gli input.
 
 
-## Distanze gerarchiche (foglie equi-profonde)
+## Distanze su percorsi gerarchici
 
-Un percorso è una lista di h etichette non vuote, con h comune a tutte le
-istanze. Due nodi sono identificati dal prefisso completo, non dalla sola
-etichetta terminale. Le etichette sono testuali e distinguono le maiuscole;
-gli spazi esterni vengono rimossi quando si legge un percorso da una cella.
+Un percorso è una lista non vuota di etichette; ciascun nodo è identificato
+dall'intero prefisso. I percorsi possono terminare a profondità diversa.
+Sia ℓ la lunghezza del massimo prefisso comune e sia H la massima profondità
+osservata nel blocco (o, nel calcolatore, nei due percorsi confrontati).
+Se ogni arco ha lunghezza uno, Rada normalizzata è
 
-Indicata con l la lunghezza del massimo prefisso comune:
-- `hierarchy_matching`: 0 se l=h, 1 altrimenti;
-- `hierarchy_rada`: (h-l)/h;
-- `hierarchy_rada_weighted`: sum(w[l:h])/sum(w), convenzione Python
-  a indici da zero. Ogni peso è finito e strettamente positivo.
+`d(x,y) = (|x|+|y|-2ℓ)/(2H)`.
 
-La distanza di Rada è la lunghezza del cammino tra foglie divisa per la
-lunghezza teorica massima 2h, oppure 2 sum(w). Le tre funzioni sono
-ultrametriche sui percorsi distinti e pseudoultrametriche sulle istanze
-che possono condividere il percorso. Non si applica un secondo
-riscalamento rispetto al massimo osservato.
+Con pesi positivi per livello `w_1,...,w_H`, ciascun arco di livello k
+pesa `w_k`; la misura pesata è
 
-Il calcolatore accetta percorsi separati da /. Nel CSV si può scegliere
-il ruolo "Percorso gerarchico" dichiarando il separatore (/, |, >) e la
-misura; in alternativa si raggruppano colonne di ruolo categoria e si
-indica esplicitamente l'ordine dalla radice alla foglia. In entrambi i
-casi si tratta di un singolo blocco; la scala teorica resta [0,1] e
-i percorsi incompleti non forniscono contributi alle coppie interessate.
-Gli eventuali pesi di livello si indicano separandoli con ;.
+`d_w(x,y) = (sum(w[ℓ+1:|x|])+sum(w[ℓ+1:|y|]))/(2sum(w[1:H]))`,
+dove i limiti rappresentano livelli matematici inclusivi (non slice Python).
+
+Per esempio `C/02` e `C/02/AA` condividono due livelli, H=3 e
+distanza uniforme 1/6. La normalizzazione usa 2H (o il doppio della
+somma dei pesi), limite teorico che non cambia dopo aver osservato
+nuove coppie nello stesso blocco. Se si confrontano separatamente
+coppie diverse nel calcolatore, H può cambiare; confronti che devono
+condividere la stessa scala vanno quindi eseguiti in un unico blocco.
+
+Per H fissato queste sono metriche d'albero sui percorsi e
+pseudometriche sulle istanze che condividono un percorso. Quando tutti
+i percorsi sono foglie alla stessa profondità la Rada è anche
+un'ultrametrica. Su nodi interni la disuguaglianza ultrametrica non
+è generalmente vera. Simple Matching è 0 per percorsi uguali e 1
+per percorsi diversi, anche se uno è prefisso dell'altro.
+
+Nel CSV una colonna può contenere l'intero percorso, con separatore
+dichiarato (/, |, >). In alternativa si possono raggruppare colonne
+di categoria e dichiararne l'ordine dalla radice alla foglia; in tal
+caso una cella mancante rimane un dato ignoto e l'intero percorso
+della riga viene escluso nelle coppie coinvolte solo dopo conferma.
+Non si deduce un nodo interno da un valore mancante. I pesi di livello
+sono parametri espliciti, separati da ; nell'interfaccia, e non sono
+appresi dal trainer.
 
 Esempio di blocco del trainer (stesso contratto nel fallback JS):
 ```json
 {
   "id": "gerarchia", "label": "Classificazione",
-  "vectors": [["Animali","Mammiferi","Felini"], ["Animali","Mammiferi","Canidi"]],
+  "vectors": [["Animali","Mammiferi"], ["Animali","Mammiferi","Felini"]],
   "candidateMeasures": ["hierarchy_matching", "hierarchy_rada", "hierarchy_rada_weighted"],
   "hierarchyWeights": [3,2,1],
   "scaling": "none"
 }
 ```
 
-I pesi di livello sono parametri espliciti, non appresi dal trainer;
-il trainer sceglie la misura e il peso del blocco come per gli altri
-blocchi. Il catalogo propone di default soltanto matching e Rada uniforme.
 La versione pesata va richiesta esplicitamente; con pesi uniformi è
-ridondante. Non si supportano ancora percorsi troncati o a profondità
-diversa. I dataset demo esistenti non vengono modificati.
+ridondante. I dataset demo esistenti non vengono modificati.

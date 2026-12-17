@@ -456,7 +456,16 @@ async function gerarchie(browser){
     await page.locator("#calculate").click();
     await page.waitForFunction(()=>document.querySelector("#result").dataset.motore==="python");
     equal(number(await page.locator("#result").innerText()),1/6);
-    assert.match(await page.locator("#hierarchy-subtitle").innerText(),/2 su 3/);
+    assert.match(await page.locator("#hierarchy-subtitle").innerText(),/2.*3/);
+    await page.locator("#vector-x").fill("C/02/AA");
+    await page.locator("#vector-y").fill("C/02");
+    await page.locator("#measure").selectOption("hierarchy_rada");
+    await page.locator("#calculate").click();
+    await page.waitForFunction(()=>document.querySelector("#result").dataset.motore==="python" && document.querySelector("#result").textContent.includes("0,166667"));
+    equal(number(await page.locator("#result").innerText()),1/6);
+    await page.locator("#measure").selectOption("hierarchy_matching");
+    await page.locator("#calculate").click();
+    await page.waitForFunction(()=>document.querySelector("#result").dataset.motore==="python" && document.querySelector("#result").textContent.trim()==="1");
     await upload(page,"cammino,etichetta\nA/B/C,x\nA/B/D,x\nA/E/C,x","percorsi.csv");
     await page.locator("#row-meaning").selectOption("oggetto");
     await role(page,0,"gerarchia");

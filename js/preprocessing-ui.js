@@ -1827,7 +1827,7 @@
     const input = (key, prompt) => '<input type="text" class="hierarchy-setting" ' + attr + ' data-hierarchy-key="' + key + '" value="' +
       escapeHtml(conf[key] || "") + '" placeholder="' + escapeHtml(prompt) + '">';
     return '<div class="question-item"><strong>' + (gruppo ? "Livelli del gruppo gerarchico" : 'Percorso della colonna “' + escapeHtml(nome) + '”') +
-      '</strong><p>Ogni percorso parte dalla categoria più generale e raggiunge una foglia. Tutti i percorsi devono avere la stessa profondità; dopo la prima divergenza non si contano livelli comuni.</p>' +
+      '</strong><p>Ogni percorso parte dalla categoria più generale e può terminare anche in un nodo interno. Se un percorso termina prima dell’altro, si conta il tratto rimanente. Nel CSV, H è la massima profondità osservata nel blocco.</p>' +
       (gruppo ? '<p>Seleziona il ruolo categoria per ogni colonna del gruppo.</p><label>Ordine delle colonne, separate da ;' + input("ordine", membri.join("; ")) + '</label>'
         : '<label>Separatore tra livelli' + select("separatore", [["","Scegli"],["/","Barra /"],["|","Barra verticale |"],[">","Maggiore >"]]) + '</label>') +
       '<label>Quale differenza conta?' + select("misura", [["","Scegli una misura"],["hierarchy_matching","Simple Matching: percorsi uguali o diversi"],["hierarchy_rada","Rada: profondità dell’antenato comune"],["hierarchy_rada_weighted","Rada pesata: importanza diversa dei livelli"]]) + '</label>' +

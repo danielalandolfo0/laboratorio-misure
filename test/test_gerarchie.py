@@ -27,7 +27,7 @@ const paths=codes.map(M.leggiPercorso);
 console.log(JSON.stringify({paths,uniform:T.hierarchyMatrix(paths),
   weighted:T.hierarchyMatrix(paths,weights),matching:T.hierarchyMatrix(paths,null,true),
   learned:T.train(config), direct:config.blocks[0].candidateMeasures.map(m=>M.calcolaGerarchica(m,paths[0],paths[2],{pesi:weights})), rejected:[
-    ()=>T.hierarchyDistance(['a'],['b','c']),
+    ()=>T.hierarchyDistance([],['b','c']),
     ()=>T.hierarchyDistance(['a'],['b'],[0]),
     ()=>M.leggiPercorso('a//b'),
     ()=>T.train({...config,blocks:[{...config.blocks[0],scaling:'minmax'}]}),
@@ -57,7 +57,7 @@ class TestGerarchie(unittest.TestCase):
         self.assertEqual(matrice_gerarchica(self.paths,[1e308]*5), D)
 
     def test_validazione(self):
-        for a,b,w in [(['a'],['b','c'],None), ([],[],None),
+        for a,b,w in [([],['b','c'],None), ([],[],None),
                       (['a'],['b'],[0]), (['a'],['b'],[-1]),
                       (['a'],['b'],[float('inf')]), (['a'],['b'],[True]),
                       (['a'],['b'],[1,2]), ([''],['a'],None)]:
@@ -66,6 +66,43 @@ class TestGerarchie(unittest.TestCase):
         for c in ('a//b','/a','a/',''):
             with self.assertRaises(ValueError):
                 leggi_percorso_gerarchico(c)
+
+    def test_profondita_variabile(self):
+        paths = [leggi_percorso_gerarchico(c) for c in
+                 ("C/02", "C/02/AA", "C/03/BB", "C/02")]
+        D = matrice_gerarchica(paths)
+        self.assertAlmostEqual(D[0][1], 1/6)
+        self.assertAlmostEqual(D[0][2], 3/6)
+        self.assertAlmostEqual(D[1][2], 4/6)
+        self.assertEqual(D[0][3], 0)
+        self.assertEqual(matrice_gerarchica(paths, matching=True)[0][1], 1)
+        W = matrice_gerarchica(paths, [1,2,3])
+        self.assertAlmostEqual(W[0][1], 3/12)
+        for M in (D, W, matrice_gerarchica(paths, matching=True)):
+            for i,j,k in itertools.product(range(len(M)), repeat=3):
+                self.assertAlmostEqual(M[i][j], M[j][i])
+                self.assertLessEqual(M[i][j], M[i][k]+M[k][j]+1e-14)
+                self.assertEqual(M[i][j] == 0, paths[i] == paths[j])
+        self.assertAlmostEqual(distanza_gerarchica(paths[0], paths[1]), 1/6)
+        self.assertAlmostEqual(calcola_gerarchica("hierarchy_rada", paths[0], paths[1])["valore"], 1/6)
+        self.assertAlmostEqual(calcola_gerarchica("hierarchy_rada", paths[1], paths[0])["valore"], 1/6)
+        self.assertEqual(calcola_gerarchica("hierarchy_matching", paths[0], paths[1])["valore"], 1)
+        measures = ["hierarchy_matching","hierarchy_rada","hierarchy_rada_weighted"]
+        self.assertEqual(filtra_misure_demo(paths,measures,3),measures)
+        config = {"rowIds":list(range(4)),"blocks":[{"id":"g","label":"Gerarchia",
+                  "vectors":paths,"candidateMeasures":measures,"hierarchyWeights":[1,2,3],
+                  "scaling":"none"}],"answers":[{"chosen":[0,3],"excluded":1}]}
+        result = apprendi(config)
+        js = json.loads(subprocess.check_output(["node","-e",NODE],cwd=ROOT,
+             input=json.dumps({"codes":["C/02","C/02/AA","C/03/BB","C/02"],
+                               "weights":[1,2,3],"config":config}),text=True))
+        self.assertEqual(js["learned"]["rankMatrix"],result["rankMatrix"])
+        self.assertEqual(js["rejected"],[True]*5)
+        for key,expected in (("uniform",D),("weighted",W),
+                             ("matching",matrice_gerarchica(paths,matching=True))):
+            for row,actual in zip(expected,js[key]):
+                for a,b in zip(row,actual):
+                    self.assertAlmostEqual(a,b)
 
     def test_trainer_e_parita(self):
         measures = ['hierarchy_matching','hierarchy_rada','hierarchy_rada_weighted']
@@ -112,8 +149,9 @@ class TestGerarchie(unittest.TestCase):
         cfg["configurazioniGerarchie"]["cammino"]["pesi"] = "1;0;1"
         self.assertFalse(prep.crea_piano_confronto(dati, cfg)["completo"])
         cfg["configurazioniGerarchie"]["cammino"]["pesi"] = "1;2;3"
-        errato = prep.prepara_tabella(prep.leggi_csv("cammino\nA/B/C\nA/B\nA/B/D", ","))
-        self.assertFalse(prep.crea_piano_confronto(errato, cfg)["completo"])
+        troncato = prep.prepara_tabella(prep.leggi_csv("cammino\nA/B/C\nA/B\nA/B/D", ","))
+        self.assertTrue(prep.crea_piano_confronto(troncato, cfg)["completo"])
+        self.assertAlmostEqual(prep.calcola_matrice(troncato, cfg)["matrice"][0][1], 3/12)
         errato = prep.prepara_tabella(prep.leggi_csv("cammino\nA/B/C\nA//D\nA/B/D", ","))
         self.assertFalse(prep.crea_piano_confronto(errato, cfg)["completo"])
 

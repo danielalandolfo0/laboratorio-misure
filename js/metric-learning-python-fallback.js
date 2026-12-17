@@ -198,9 +198,9 @@
   function hierarchyCosts(paths,weights=null) {
     if(!Array.isArray(paths)||!paths.length||!Array.isArray(paths[0])||!paths[0].length)
       throw Error("Occorrono percorsi gerarchici non vuoti.");
-    const h=paths[0].length;
-    if(paths.some(p=>!Array.isArray(p)||p.length!==h||p.some(v=>typeof v!=="string"||!v.trim())))
-      throw Error("I percorsi devono avere la stessa profondità e livelli testuali non vuoti.");
+    if(paths.some(p=>!Array.isArray(p)||!p.length||p.some(v=>typeof v!=="string"||!v.trim())))
+      throw Error("I percorsi devono avere livelli testuali non vuoti.");
+    const h=Math.max(...paths.map(p=>p.length));
     if(weights===null)weights=Array(h).fill(1);
     if(!Array.isArray(weights)||weights.length!==h||weights.some(w=>!Number.isFinite(w)||w<=0))
       throw Error("Indicare un peso finito e strettamente positivo per ogni livello.");
@@ -219,13 +219,17 @@
   }
   function hierarchyDistance(a,b,weights=null) {
     const costs=hierarchyCosts([a,b],weights);
-    return costs[lcaDepth(a,b)];
+    return hierarchyPathCost(a,b,costs);
+  }
+  function hierarchyPathCost(a,b,costs){
+    const l=lcaDepth(a,b);
+    return (costs[l]-costs[a.length]+costs[l]-costs[b.length])/2;
   }
   function hierarchyMatrix(paths,weights=null,matching=false) {
     const costs=hierarchyCosts(paths,weights),n=paths.length,D=Array.from({length:n},()=>Array(n).fill(0));
     for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){
       const l=lcaDepth(paths[i],paths[j]);
-      D[i][j]=D[j][i]=matching?Number(l!==paths[i].length):costs[l];
+      D[i][j]=D[j][i]=matching?Number(paths[i].length!==paths[j].length||l!==paths[i].length):hierarchyPathCost(paths[i],paths[j],costs);
     }
     return D;
   }
@@ -386,7 +390,7 @@
   function filterDemoMeasures({vectors,candidateMeasures,dimension:p,binary=false}) {
     if(candidateMeasures.length&&candidateMeasures.every(m=>["hierarchy_rada","hierarchy_rada_weighted","hierarchy_matching"].includes(m))){
       hierarchyCosts(vectors);
-      if(!Number.isInteger(p)||p!==vectors[0].length)throw Error("Dimensione della gerarchia non valida.");
+      if(!Number.isInteger(p)||p!==Math.max(...vectors.map(v=>v.length)))throw Error("Dimensione della gerarchia non valida.");
       return [...candidateMeasures];
     }
     if(!Number.isInteger(p)||p<1||vectors.some(v=>v.length!==p||v.some(x=>typeof x!=="number"||!Number.isFinite(x))))
