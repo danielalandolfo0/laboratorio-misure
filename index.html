@@ -47,12 +47,6 @@
     <script>document.getElementById("learning-dataset-choice").addEventListener("submit", function(event) { event.preventDefault(); location.href = document.getElementById("learning-dataset").value; });</script>
   </aside>
 
-  <section class="shell card" aria-labelledby="hierarchy-title">
-    <h2 id="hierarchy-title">Confronta categorie gerarchiche</h2>
-    <p>Esplora la distanza di Rada e il confronto esatto di due codici ATC.</p>
-    <a href="gerarchie.html">Apri il laboratorio delle gerarchie</a>
-  </section>
-
   <section class="shell card data-prep" aria-labelledby="prep-title">
     <div class="prep-heading">
       <div>
@@ -262,6 +256,7 @@
             <p><strong>Abbondanze:</strong> Canberra confronta scarti relativi per componente, Bray–Curtis differenze rispetto al totale, il chi-quadrato simmetrico dà maggiore importanza alle componenti con massa piccola.</p>
             <p><strong>Profili:</strong> in un gruppo «Misurazioni dello stesso profilo», coseno e corda confrontano la direzione, Pearson le variazioni rispetto alla media, Spearman e Kendall l'ordine interno delle caratteristiche.</p>
             <p><strong>Categorie e presenze:</strong> Gower tratta variabili nominali, ordinali e binarie confermate. Per vettori binari puoi usare Hamming, Rogers–Tanimoto, Jaccard o Dice: cambia il ruolo delle assenze e delle presenze condivise.</p>
+            <p><strong>Gerarchie:</strong> confronta percorsi dalla categoria più generale alla foglia; Rada considera il prefisso comune, anche con pesi per livello.</p>
             <p><strong>Testi:</strong> coincidenza esatta, Hamming per posizioni allineate, Levenshtein per inserimenti e cancellazioni, Damerau–Levenshtein anche per scambi di lettere vicine. <strong>Distribuzioni:</strong> Hellinger o Jensen–Shannon. <strong>Composizioni:</strong> Aitchison quando applicabile.</p>
             <p><strong>Serie temporali:</strong> confronto sincronizzato sui valori o sulle pendenze; DTW per riallineare eventi; LCSS per trovare eventi simili entro tolleranze. Non vengono inventati timestamp o ricampionamenti.</p>
           </details>
@@ -351,6 +346,7 @@
         <option value="numeric">Vettori numerici</option>
         <option value="binary">Vettori binari</option>
         <option value="string">Stringhe e sequenze simboliche</option>
+        <option value="hierarchical">Categorie gerarchiche</option>
       </select>
 
       <label for="vector-x" id="vector-x-label">Vettore x</label>
@@ -453,6 +449,12 @@
           <div id="rank-details"></div>
         </article>
 
+        <article class="card panel string-panel" id="hierarchical-panel" hidden>
+          <h2>Confronto dei percorsi</h2>
+          <p class="panel-sub" id="hierarchy-subtitle"></p>
+          <div id="hierarchy-visualization"></div>
+        </article>
+
         <article class="card panel string-panel" id="string-panel" hidden>
           <h2>Confronto delle stringhe</h2>
           <p class="panel-sub" id="string-panel-subtitle"></p>
@@ -464,10 +466,10 @@
 
 
   <script defer src="https://cdn.jsdelivr.net/pyodide/v0.29.0/full/pyodide.js"></script>
-  <script defer src="js/preprocessing-python.js?v=20261210-demo-correlation-fix1"></script>
-  <script defer src="js/preprocessing-ui.js?v=20261116-misure1"></script>
-  <script src="js/misure.js?v=20261016-2"></script>
-  <script defer src="js/interfaccia.js?v=20261210-stringhe1"></script>
+  <script defer src="js/preprocessing-python.js?v=20261217-hierarchy2"></script>
+  <script defer src="js/preprocessing-ui.js?v=20261217-hierarchy2"></script>
+  <script src="js/misure.js?v=20261217-hierarchy2"></script>
+  <script defer src="js/interfaccia.js?v=20261217-hierarchy2"></script>
 </body>
 </html>
 

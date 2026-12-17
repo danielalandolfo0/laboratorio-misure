@@ -22,7 +22,8 @@ from matematica_base import (quantile_lineare as quantile, media_dev_std, ranghi
                              lunghezza_lcss, dtw_costo_medio,
                              dispersione_centrata, gauss_jordan,
                              fattore_cholesky, risolvi_triangolare_inferiore,
-                             conteggi_coppie_binarie, dissimilarita_binaria_da_conteggi)
+                             conteggi_coppie_binarie, dissimilarita_binaria_da_conteggi,
+                             prepara_gerarchia, profondita_lca, leggi_percorso_gerarchico)
 
 
 MANCANTI = {"", "na", "n/a", "null", "?"}
@@ -768,9 +769,33 @@ ETICHETTE_RUOLO = {
     "categoria": "Categoria senza ordine", "identificativo": "Codice identificativo",
     "data": "Data o orario", "testo": "Testo o sequenza",
     "insieme": "Insieme di etichette", "ciclica": "Grandezza ciclica",
+    "gerarchia": "Percorso gerarchico",
     "risultato": "Risultato da spiegare o prevedere",
     "altro": "Significato da specificare", "ignoto": "Significato non ancora noto",
 }
+
+
+MISURE_GERARCHICHE = {
+    "hierarchy_matching": "Simple Matching dei percorsi",
+    "hierarchy_rada": "Distanza di Rada normalizzata",
+    "hierarchy_rada_weighted": "Distanza di Rada pesata normalizzata",
+}
+
+
+def _specifica_gerarchica(specifica, gruppo=False):
+    """Restituisce la scelta esplicita, senza inventare separatori o pesi."""
+    if not isinstance(specifica, dict) or specifica.get("misura") not in MISURE_GERARCHICHE:
+        raise ValueError("Scegli una misura per i percorsi gerarchici.")
+    if not gruppo and specifica.get("separatore") not in {"/", "|", ">"}:
+        raise ValueError("Indica il separatore tra livelli gerarchici.")
+    if specifica["misura"] == "hierarchy_rada_weighted":
+        try:
+            pesi = [float(v.strip().replace(",", ".")) for v in specifica.get("pesi", "").split(";")]
+        except (ValueError, AttributeError):
+            raise ValueError("Indica pesi positivi, separati da punto e virgola.") from None
+        if not pesi or any(not math.isfinite(w) or w <= 0 for w in pesi):
+            raise ValueError("I pesi devono essere finiti e strettamente positivi.")
+    return specifica["misura"]
 
 
 def _blocco_indipendente(nome: str, ruolo: str, analisi: dict[str, Any], interpretazione: dict[str, Any]) -> dict[str, Any]:
@@ -881,6 +906,17 @@ def _blocco_indipendente(nome: str, ruolo: str, analisi: dict[str, Any], interpr
                 "Le ripetizioni sono ignorate; [] indica un insieme vuoto osservato. "
                 "Jaccard e Dice valgono zero per due insiemi entrambi vuoti."
             )
+    elif ruolo == "gerarchia":
+        specifica = (interpretazione.get("configurazioniGerarchie") or {}).get(nome, {})
+        try:
+            scelta = _specifica_gerarchica(specifica)
+            misura = MISURE_GERARCHICHE[scelta]
+            motivo = ("Confronta l'intero percorso dalla radice alla foglia; "
+                      "contano soltanto i livelli del prefisso comune. "
+                      "Normalizzazione teorica, senza massimo campionario.")
+        except ValueError as errore:
+            misura, motivo, stato = "Da decidere", str(errore), "da_completare"
+            avvisi.append(str(errore))
     elif ruolo == "ciclica":
         opzioni = interpretazione.get("configurazioniCicliche") or {}
         specifica = opzioni.get(nome, {}) if isinstance(opzioni, dict) else {}
@@ -966,6 +1002,27 @@ def _blocco_gruppo(gruppo: dict[str, Any], membri: list[str], analisi_per_nome: 
     """Traduce un gruppo di colonne in una sola regola di confronto."""
     nome = str(gruppo.get("nome") or "Gruppo senza nome")
     tipo_gruppo = gruppo.get("tipo", "altro")
+    if tipo_gruppo == "gerarchia":
+        specifica = (interpretazione.get("configurazioniGerarchieGruppi") or {}).get(str(gruppo.get("id", "")), {})
+        avvisi_gerarchia = []
+        ordine = list(membri)
+        scelta = None
+        try:
+            if len(membri) < 2 or any(ruoli.get(m) != "categoria" for m in membri):
+                raise ValueError("Assegna almeno due colonne, tutte con ruolo categoria.")
+            scelta = _specifica_gerarchica(specifica, gruppo=True)
+            esplicito = [n.strip() for n in specifica.get("ordine", "").split(";")]
+            if len(esplicito) != len(membri) or set(esplicito) != set(membri):
+                raise ValueError("Indica ogni colonna una sola volta, dalla radice alla foglia.")
+            ordine = esplicito
+        except (ValueError, AttributeError) as errore:
+            avvisi_gerarchia.append(str(errore))
+        return {"nome": nome, "colonne": ordine, "interpretazione": "Livelli di una gerarchia",
+                "misura": MISURE_GERARCHICHE.get(scelta, "Da decidere") if not avvisi_gerarchia else "Da decidere",
+                "motivo": "Il gruppo forma un solo percorso ordinato. Nessun riscalamento numerico dei livelli.",
+                "stato": "da_completare" if avvisi_gerarchia else "pronto",
+                "avvisi": avvisi_gerarchia, "idMisura": scelta, "parametri": specifica,
+                "dominioNonNegativo": False, "ordineTemporale": None, "campionamentoTemporale": None}
     avvisi: list[str] = []
     stato = "pronto"
     etichetta = {"ripetute": "Misurazioni dello stesso profilo", "tempo": "Osservazioni successive nel tempo",
@@ -1510,6 +1567,7 @@ def _blocco_gruppo(gruppo: dict[str, Any], membri: list[str], analisi_per_nome: 
 RUOLI_GOWER = {"quantita", "livello", "presenza", "binaria", "categoria", "data"}
 
 MISURE_SPECIALIZZATE_CALCOLABILI = {
+    *MISURE_GERARCHICHE.values(),
     "Uguale o diverso",
     "Distanza di Levenshtein normalizzata",
     "Distanza di Hamming normalizzata",
@@ -2695,6 +2753,12 @@ def _politica_mancanti(
         id_gruppo = percorso.get("idGruppo", "")
         tipo_gruppo = percorso.get("tipoGruppo", "altro")
         strategia = interpretazione.get(f"mancanti-gruppo-{id_gruppo}", "")
+        if tipo_gruppo == "gerarchia":
+            pronta = strategia == "escludi_percorso"
+            return {"presenza": True, "strategia": strategia if pronta else "da_definire",
+                    "pronta": pronta, "colonne": colonne,
+                    "descrizione": "Una riga con un livello mancante non contribuisce al percorso; nessuna imputazione."
+                    if pronta else "Conferma l'esclusione dell'intero percorso quando manca un livello."}
         if tipo_gruppo == "tempo_coppie":
             if strategia not in {"salta_slot", "escludi_percorso"}:
                 return {
@@ -2843,7 +2907,7 @@ def _politica_mancanti(
             "Dissimilarità di Dice tra insiemi",
         }:
             ammesse = {"escludi_percorso", "insieme_vuoto"}
-        elif metodo == "Distanza ciclica normalizzata":
+        elif metodo == "Distanza ciclica normalizzata" or metodo in MISURE_GERARCHICHE.values():
             ammesse = {"escludi_percorso"}
         else:
             ammesse = {"escludi_percorso", "stringa_vuota"}
@@ -2966,7 +3030,11 @@ def _controlla_compatibilita_preelaborazione(
         else "Questo percorso utilizza i valori originali delle colonne."
     )
 
-    if ha_riscalamenti and tipo == "gruppo" and not usa_trasformata:
+    if percorso.get("tipoGruppo") == "gerarchia":
+        # I livelli sono etichette anche quando appaiono numerici.
+        descrizione = "Le categorie del percorso sono lette come etichette originali, senza riscalamento."
+        confermato = True
+    elif ha_riscalamenti and tipo == "gruppo" and not usa_trasformata:
         richiesta = "originali_gruppo"
         descrizione = (
             "Le trasformazioni numeriche confermate NON vengono applicate a "
@@ -3296,6 +3364,8 @@ def _crea_percorsi(
             specifica_speciale = dict(
                 (interpretazione.get("configurazioniInsiemi") or {}).get(nome, {})
             )
+        elif ruoli[nome] == "gerarchia":
+            specifica_speciale = dict((interpretazione.get("configurazioniGerarchie") or {}).get(nome, {}))
         elif ruoli[nome] == "ciclica":
             specifica_speciale = dict(
                 (interpretazione.get("configurazioniCicliche") or {}).get(nome, {})
@@ -3332,6 +3402,8 @@ def _limite_teorico_percorso(percorso: dict[str, Any]) -> float | None:
     """Restituisce un limite matematico, non il massimo del campione."""
     tipo = percorso["tipo"]
     misura = percorso.get("metodo", "")
+    if misura in MISURE_GERARCHICHE.values():
+        return 1.0
     if tipo == "gower":
         return 1.0
     if tipo == "numerico":
@@ -3664,13 +3736,55 @@ def _distanza_ciclica(a: float, b: float, periodo: float) -> float:
     return 2.0 * min(ampiezza, periodo - ampiezza) / periodo
 
 
+def _percorsi_gerarchici(risultato, percorso):
+    tabella = risultato["originale"]
+    indici = [tabella["intestazioni"].index(nome) for nome in percorso["colonne"]]
+    specifica = percorso["parametri"]
+    strategia = percorso["mancanti"]["strategia"]
+    gruppo = percorso.get("tipoGruppo") == "gerarchia"
+    percorsi = []
+    for numero, riga in enumerate(tabella["righe"], 1):
+        celle = [riga[i] for i in indici]
+        if any(mancante(c) for c in celle):
+            if strategia != "escludi_percorso":
+                raise ValueError(f"Riga {numero}: percorso incompleto; conferma l'esclusione.")
+            percorsi.append(None)
+            continue
+        try:
+            cammino = [str(c).strip() for c in celle] if gruppo else leggi_percorso_gerarchico(celle[0], specifica["separatore"])
+            if any(not v for v in cammino):
+                raise ValueError("Livello gerarchico vuoto.")
+        except (ValueError, TypeError) as errore:
+            raise ValueError(f"Riga {numero}: {errore}") from errore
+        percorsi.append(cammino)
+    osservati = [p for p in percorsi if p is not None]
+    if len(osservati) < 2:
+        raise ValueError("Servono almeno due percorsi osservati.")
+    scelta = _specifica_gerarchica(specifica, gruppo=gruppo)
+    pesi = [float(v.strip().replace(",", ".")) for v in specifica["pesi"].split(";")] if scelta == "hierarchy_rada_weighted" else None
+    costi = prepara_gerarchia(osservati, pesi)
+    return percorsi, costi
+
+
 def _verifica_specializzati_percorso(
     percorso: dict[str, Any], risultato: dict[str, Any],
 ) -> None:
     """Controlla i domini prima di dichiarare il piano completo."""
-    if percorso["tipo"] != "separato" or percorso["stato"] == "da_completare":
+    if percorso["stato"] == "da_completare":
         return
     metodo = percorso["metodo"]
+    if metodo in MISURE_GERARCHICHE.values():
+        try:
+            percorsi, costi = _percorsi_gerarchici(risultato, percorso)
+            percorso["profonditaGerarchia"] = len(costi) - 1
+        except (ValueError, TypeError, KeyError) as errore:
+            percorso["stato"] = "da_completare"
+            percorso["calcolo"]["disponibile"] = False
+            percorso["calcolo"]["descrizione"] = "Controlla i percorsi e i pesi gerarchici."
+            percorso.setdefault("avvisi", []).append(str(errore))
+        return
+    if percorso["tipo"] != "separato":
+        return
     if metodo not in {
         "Dissimilarità di Jaccard tra insiemi",
         "Dissimilarità di Dice tra insiemi",
@@ -5829,7 +5943,20 @@ def _calcola_matrice_specializzata(
     matrice: list[list[float | None]] = [[0.0 for _ in range(n)] for _ in range(n)]
     epsilon_aitchison: float | None = None
 
-    if percorso["tipo"] == "separato":
+    if metodo in MISURE_GERARCHICHE.values():
+        percorsi, costi = _percorsi_gerarchici(risultato, percorso)
+        matching = metodo == MISURE_GERARCHICHE["hierarchy_matching"]
+        for i in range(n):
+            for k in range(i + 1, n):
+                a, b = percorsi[i], percorsi[k]
+                if a is None or b is None:
+                    distanza = None
+                else:
+                    l = profondita_lca(a, b)
+                    distanza = float(l != len(a)) if matching else costi[l]
+                matrice[i][k] = matrice[k][i] = distanza
+        limite: float | None = 1.0
+    elif percorso["tipo"] == "separato":
         strategia = percorso["mancanti"].get("strategia")
         valori = [
             None if mancante(riga[indici[0]]) and strategia == "escludi_percorso"
@@ -6064,6 +6191,8 @@ def _calcola_matrice_specializzata(
             "Etichette ripetute contano una sola volta. "
             "Confronto di due insiemi vuoti: dissimilarità zero."
         )
+    if metodo in MISURE_GERARCHICHE.values():
+        nota += " Percorsi a profondità comune; normalizzazione teorica, non campionaria."
     if metodo == "Distanza ciclica normalizzata":
         nota += (
             f" Periodo P={percorso['parametri']['periodo']} "

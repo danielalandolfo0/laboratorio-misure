@@ -269,8 +269,8 @@ correttezza matematica su tutti gli input.
 
 Un percorso è una lista di h etichette non vuote, con h comune a tutte le
 istanze. Due nodi sono identificati dal prefisso completo, non dalla sola
-etichetta terminale. Per ATC completo, `percorso_atc('B03BB01')` produce
-`['B','03','B','B','01']` (sola validazione sintattica).
+etichetta terminale. Le etichette sono testuali e distinguono le maiuscole;
+gli spazi esterni vengono rimossi quando si legge un percorso da una cella.
 
 Indicata con l la lunghezza del massimo prefisso comune:
 - `hierarchy_matching`: 0 se l=h, 1 altrimenti;
@@ -279,18 +279,26 @@ Indicata con l la lunghezza del massimo prefisso comune:
   a indici da zero. Ogni peso è finito e strettamente positivo.
 
 La distanza di Rada è la lunghezza del cammino tra foglie divisa per la
-lunghezza teorica massima 2h, oppure 2 sum(w). Queste tre funzioni sono
+lunghezza teorica massima 2h, oppure 2 sum(w). Le tre funzioni sono
 ultrametriche sui percorsi distinti e pseudoultrametriche sulle istanze
 che possono condividere il percorso. Non si applica un secondo
 riscalamento rispetto al massimo osservato.
 
+Il calcolatore accetta percorsi separati da /. Nel CSV si può scegliere
+il ruolo "Percorso gerarchico" dichiarando il separatore (/, |, >) e la
+misura; in alternativa si raggruppano colonne di ruolo categoria e si
+indica esplicitamente l'ordine dalla radice alla foglia. In entrambi i
+casi si tratta di un singolo blocco; la scala teorica resta [0,1] e
+i percorsi incompleti non forniscono contributi alle coppie interessate.
+Gli eventuali pesi di livello si indicano separandoli con ;.
+
 Esempio di blocco del trainer (stesso contratto nel fallback JS):
 ```json
 {
-  "id": "atc", "label": "ATC",
-  "vectors": [["B","03","B","B","01"], ["B","03","B","A","01"]],
+  "id": "gerarchia", "label": "Classificazione",
+  "vectors": [["Animali","Mammiferi","Felini"], ["Animali","Mammiferi","Canidi"]],
   "candidateMeasures": ["hierarchy_matching", "hierarchy_rada", "hierarchy_rada_weighted"],
-  "hierarchyWeights": [5,4,3,2,1],
+  "hierarchyWeights": [3,2,1],
   "scaling": "none"
 }
 ```
@@ -300,6 +308,4 @@ il trainer sceglie la misura e il peso del blocco come per gli altri
 blocchi. Il catalogo propone di default soltanto matching e Rada uniforme.
 La versione pesata va richiesta esplicitamente; con pesi uniformi è
 ridondante. Non si supportano ancora percorsi troncati o a profondità
-diversa. Non sono ancora integrati il dataset AIFA né le regole
-condizionate su principio attivo/dosaggio. La pagina `gerarchie.html`
-è un semplice laboratorio di confronto, non una raccomandazione clinica.
+diversa. I dataset demo esistenti non vengono modificati.

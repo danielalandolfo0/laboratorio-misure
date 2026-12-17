@@ -8,10 +8,13 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "python"))
-from metric_learning import (percorso_atc, distanza_gerarchica, matrice_gerarchica,
+from metric_learning import (distanza_gerarchica, matrice_gerarchica,
                              apprendi, filtra_misure_demo)
+from matematica_base import leggi_percorso_gerarchico
+from misure import calcola_gerarchica
+import preprocessing as prep
 
-CODES = ["B03BB01", "B03BB02", "B03BA01", "B03AA01", "C10AX09", "B03BB01"]
+CODES = ["a/b/c/d/e", "a/b/c/d/f", "a/b/c/g/e", "a/b/g/d/e", "z/b/c/d/e", "a/b/c/d/e"]
 
 NODE = """
 const fs=require('node:fs'),vm=require('node:vm');
@@ -19,13 +22,14 @@ const context={window:{}};
 vm.runInNewContext(fs.readFileSync('js/metric-learning-python-fallback.js','utf8'),context);
 const T=context.window.LearningTrainer;
 const {codes,weights,config}=JSON.parse(fs.readFileSync(0,'utf8'));
-const paths=codes.map(T.atcPath);
+const M=require('./js/misure.js');
+const paths=codes.map(M.leggiPercorso);
 console.log(JSON.stringify({paths,uniform:T.hierarchyMatrix(paths),
   weighted:T.hierarchyMatrix(paths,weights),matching:T.hierarchyMatrix(paths,null,true),
-  learned:T.train(config),rejected:[
+  learned:T.train(config), direct:config.blocks[0].candidateMeasures.map(m=>M.calcolaGerarchica(m,paths[0],paths[2],{pesi:weights})), rejected:[
     ()=>T.hierarchyDistance(['a'],['b','c']),
     ()=>T.hierarchyDistance(['a'],['b'],[0]),
-    ()=>T.atcPath('B03BB'),
+    ()=>M.leggiPercorso('a//b'),
     ()=>T.train({...config,blocks:[{...config.blocks[0],scaling:'minmax'}]}),
     ()=>T.train({...config,blocks:[{...config.blocks[0],candidateMeasures:['hierarchy_rada_weighted'],hierarchyWeights:null}]})
   ].map(f=>{try{f();return false;}catch(e){return true;}})}));
@@ -33,7 +37,7 @@ console.log(JSON.stringify({paths,uniform:T.hierarchyMatrix(paths),
 
 class TestGerarchie(unittest.TestCase):
     def setUp(self):
-        self.paths = [percorso_atc(c) for c in CODES]
+        self.paths = [leggi_percorso_gerarchico(c) for c in CODES]
         self.weights = [5,4,3,2,1]
 
     def test_valori_e_proprieta(self):
@@ -59,13 +63,13 @@ class TestGerarchie(unittest.TestCase):
                       (['a'],['b'],[1,2]), ([''],['a'],None)]:
             with self.assertRaises(ValueError):
                 distanza_gerarchica(a,b,w)
-        for c in ('B03BB','B03BB0X','B03BB01\n'):
+        for c in ('a//b','/a','a/',''):
             with self.assertRaises(ValueError):
-                percorso_atc(c)
+                leggi_percorso_gerarchico(c)
 
     def test_trainer_e_parita(self):
         measures = ['hierarchy_matching','hierarchy_rada','hierarchy_rada_weighted']
-        block = {'id':'atc','label':'ATC','vectors':self.paths,'candidateMeasures':measures,'hierarchyWeights':self.weights,'scaling':'none'}
+        block = {'id':'hierarchy','label':'Gerarchia','vectors':self.paths,'candidateMeasures':measures,'hierarchyWeights':self.weights,'scaling':'none'}
         config = {'rowIds': list(range(len(self.paths))), 'blocks':[block],
                   'answers':[{'chosen':[0,1],'excluded':2},{'chosen':[0,2],'excluded':4}]}
         self.assertEqual(filtra_misure_demo(self.paths,measures,5),measures)
@@ -84,6 +88,63 @@ class TestGerarchie(unittest.TestCase):
         self.assertEqual(js['learned']['rankMatrix'],result['rankMatrix'])
         self.assertEqual(js['learned']['blocks'][0]['measure'],result['blocks'][0]['measure'])
         self.assertEqual(js['rejected'],[True]*5)
+        for misura, actual in zip(measures, js["direct"]):
+            expected = calcola_gerarchica(misura, self.paths[0], self.paths[2], {"pesi": self.weights})
+            self.assertAlmostEqual(actual["valore"], expected["valore"])
+            self.assertEqual(actual["profonditaComune"], 3)
+        with self.assertRaises(ValueError):
+            calcola_gerarchica("hierarchy_rada_weighted", self.paths[0], self.paths[1])
+
+    def test_csv_cella_e_gruppo(self):
+        dati = prep.prepara_tabella(prep.leggi_csv("cammino\nA/B/C\nA/B/D\nA/E/C", ","))
+        cfg = {"riga":"oggetto", "colonne":{"cammino":{"ruolo":"gerarchia","usa":True}},
+               "configurazioniGerarchie":{"cammino":{"separatore":"/","misura":"hierarchy_rada"}}}
+        piano = prep.crea_piano_confronto(dati, cfg)
+        self.assertTrue(piano["completo"], piano)
+        self.assertEqual(piano["percorsi"][0]["normalizzazione"]["limiteTeorico"], 1)
+        self.assertAlmostEqual(prep.calcola_matrice(dati, cfg)["matrice"][0][1], 1/3)
+        self.assertAlmostEqual(prep.calcola_matrice(dati, cfg)["matrice"][0][2], 2/3)
+        # Anche quando i due ultimi simboli sono uguali, dopo la biforcazione
+        # non si contano livelli condivisi.
+        cfg["configurazioniGerarchie"]["cammino"]["misura"] = "hierarchy_rada_weighted"
+        cfg["configurazioniGerarchie"]["cammino"]["pesi"] = "3;2;1"
+        self.assertAlmostEqual(prep.calcola_matrice(dati, cfg)["matrice"][0][2], 3/6)
+        cfg["configurazioniGerarchie"]["cammino"]["pesi"] = "1;0;1"
+        self.assertFalse(prep.crea_piano_confronto(dati, cfg)["completo"])
+        cfg["configurazioniGerarchie"]["cammino"]["pesi"] = "1;2;3"
+        errato = prep.prepara_tabella(prep.leggi_csv("cammino\nA/B/C\nA/B\nA/B/D", ","))
+        self.assertFalse(prep.crea_piano_confronto(errato, cfg)["completo"])
+        errato = prep.prepara_tabella(prep.leggi_csv("cammino\nA/B/C\nA//D\nA/B/D", ","))
+        self.assertFalse(prep.crea_piano_confronto(errato, cfg)["completo"])
+
+        dati = prep.prepara_tabella(prep.leggi_csv("foglia,radice,ramo\nC,A,B\nD,A,B\nC,A,E"))
+        cfg = {"riga":"oggetto",
+               "colonne":{n:{"ruolo":"categoria","usa":True} for n in ("radice","ramo","foglia")},
+               "gruppi":[{"id":"g","nome":"Gerarchia","tipo":"gerarchia"}],
+               "assegnazioni":{n:"g" for n in ("radice","ramo","foglia")},
+               "configurazioniGerarchieGruppi":{"g":{"ordine":"radice;ramo;foglia","misura":"hierarchy_rada"}}}
+        piano = prep.crea_piano_confronto(dati,cfg)
+        self.assertTrue(piano["completo"],piano)
+        self.assertEqual(piano["percorsi"][0]["colonne"],["radice","ramo","foglia"])
+        self.assertAlmostEqual(prep.calcola_matrice(dati,cfg)["matrice"][0][2],2/3)
+        cfg["configurazioniGerarchieGruppi"]["g"]["ordine"] = "foglia;radice;radice"
+        self.assertFalse(prep.crea_piano_confronto(dati,cfg)["completo"])
+
+    def test_csv_mancanti_e_misto(self):
+        dati = prep.prepara_tabella(prep.leggi_csv("cammino,categoria\nA/B/C,x\nNA,x\nA/B/D,y"))
+        cfg = {"riga":"oggetto", "colonne":{"cammino":{"ruolo":"gerarchia","usa":True},
+               "categoria":{"ruolo":"categoria","usa":True}},
+               "configurazioniGerarchie":{"cammino":{"separatore":"/","misura":"hierarchy_rada"}},
+               "significatoMancanti":"sconosciuto",
+               "mancantiSpecializzatiPerColonna":{"cammino":"escludi_percorso"}}
+        piano = prep.crea_piano_confronto(dati,cfg)
+        self.assertTrue(piano["completo"],piano)
+        D = prep.calcola_matrice(dati,cfg)["matrice"]
+        self.assertAlmostEqual(D[0][1],0)
+        self.assertAlmostEqual(D[1][2],1)
+        self.assertAlmostEqual(D[0][2],(1+1/3)/2)
+        cfg["mancantiSpecializzatiPerColonna"]["cammino"] = "stringa_vuota"
+        self.assertFalse(prep.crea_piano_confronto(dati,cfg)["completo"])
 
 if __name__ == '__main__':
     unittest.main()

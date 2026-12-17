@@ -517,3 +517,65 @@ def dissimilarita_binaria_da_conteggi(tipo, c):
     if tipo == "russell_rao":
         return 1 - n11 / p
     raise ValueError("Misura binaria non riconosciuta.")
+
+# Gerarchie a profondità comune: un nodo è identificato dal prefisso completo.
+def leggi_percorso_gerarchico(testo, separatore="/"):
+    if not isinstance(testo, str) or separatore not in ("/", "|", ">"):
+        raise ValueError("Percorso o separatore gerarchico non valido.")
+    percorso = [v.strip() for v in testo.split(separatore)]
+    if not percorso or any(not v for v in percorso):
+        raise ValueError("Ogni livello del percorso deve avere un'etichetta non vuota.")
+    return percorso
+
+
+def prepara_gerarchia(percorsi, pesi=None):
+    """Cammini radice-foglia di profondità comune; pesi positivi per livello."""
+    if not isinstance(percorsi, (list, tuple)) or not percorsi or not isinstance(percorsi[0], (list, tuple)) or not percorsi[0]:
+        raise ValueError("Occorrono percorsi gerarchici non vuoti.")
+    h = len(percorsi[0])
+    if any(not isinstance(p, (list, tuple)) or len(p) != h
+           or any(not isinstance(v, str) or not v.strip() for v in p) for p in percorsi):
+        raise ValueError("I percorsi devono avere la stessa profondità e livelli testuali non vuoti.")
+    if pesi is None:
+        pesi = [1] * h
+    if not isinstance(pesi, (list, tuple)) or len(pesi) != h or any(type(w) not in (int, float) or not math.isfinite(w) or w <= 0 for w in pesi):
+        raise ValueError("Indicare un peso finito e strettamente positivo per ogni livello.")
+    massimo = max(pesi)
+    # Le distanze non dipendono dalla scala assoluta dei pesi.
+    scalati = [w / massimo for w in pesi]
+    if any(w == 0 for w in scalati):
+        raise ValueError("Rapporto tra pesi troppo piccolo per la precisione numerica.")
+    code = [0.0] * (h + 1)
+    for i in range(h - 1, -1, -1):
+        code[i] = code[i + 1] + scalati[i]
+    normalizzati = [v / code[0] for v in code]
+    if normalizzati[-2] == 0:
+        raise ValueError("Rapporto tra pesi troppo piccolo per la precisione numerica.")
+    return normalizzati
+
+
+def profondita_lca(a, b):
+    l = 0
+    for v, w in zip(a, b):
+        if v != w:
+            break
+        l += 1
+    return l
+
+
+def distanza_gerarchica(a, b, pesi=None):
+    """Rada normalizzata (eventualmente pesata) su foglie equi-profonde."""
+    code = prepara_gerarchia([a, b], pesi)
+    return code[profondita_lca(a, b)]
+
+
+def matrice_gerarchica(percorsi, pesi=None, matching=False):
+    """Normalizzazione teorica: non dividere ancora per il massimo osservato."""
+    code = prepara_gerarchia(percorsi, pesi)
+    n = len(percorsi)
+    D = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(i + 1, n):
+            l = profondita_lca(percorsi[i], percorsi[j])
+            D[i][j] = D[j][i] = float(l != len(percorsi[i])) if matching else code[l]
+    return D

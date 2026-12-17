@@ -195,11 +195,6 @@
   }
 
   // Percorsi equi-profondi: i nodi sono identificati dal prefisso, non dal singolo nome.
-  function atcPath(code) {
-    if(typeof code!=="string" || !/^[A-Z][0-9]{2}[A-Z]{2}[0-9]{2}$/.test(code) || code.length!==7)
-      throw Error("È richiesto un codice ATC completo di sette caratteri.");
-    return [code[0],code.slice(1,3),code[3],code[4],code.slice(5,7)];
-  }
   function hierarchyCosts(paths,weights=null) {
     if(!Array.isArray(paths)||!paths.length||!Array.isArray(paths[0])||!paths[0].length)
       throw Error("Occorrono percorsi gerarchici non vuoti.");
@@ -540,5 +535,5 @@
     });
   }
 
-  window.LearningTrainer = Object.freeze({train,labels:LABELS,consistentConstraints,filterDemoMeasures,atcPath,lcaDepth,hierarchyDistance,hierarchyMatrix});
+  window.LearningTrainer = Object.freeze({train,labels:LABELS,consistentConstraints,filterDemoMeasures,lcaDepth,hierarchyDistance,hierarchyMatrix});
 })();

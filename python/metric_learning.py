@@ -12,7 +12,10 @@ from matematica_base import (quantile_lineare, media_dev_std,
                              hellinger_demo, jensen_shannon_separata, clr,
                              lunghezza_lcss, dtw_costo_totale as distanza_dtw,
                              dispersione_centrata, gauss_jordan, fattore_cholesky,
-                             risolvi_triangolare_inferiore)
+                             risolvi_triangolare_inferiore,
+                             prepara_gerarchia as _prepara_gerarchia,
+                             profondita_lca as _profondita_lca,
+                             distanza_gerarchica, matrice_gerarchica)
 
 GAMMA = 0.05
 LAMBDA = 0.01
@@ -360,69 +363,6 @@ def matrice_normalizzata(vettori, misura):
         return [[v/massimo for v in r] for r in D] if massimo > 0 else D
     except (OverflowError, ZeroDivisionError):
         return None
-
-
-def percorso_atc(codice):
-    """Scompone un codice ATC completo nei cinque livelli (non nei caratteri).
-    Verifica la sintassi, non l'appartenenza a un'edizione del dizionario ATC.
-    """
-    import re
-    if not isinstance(codice, str) or not re.fullmatch(r"[A-Z][0-9]{2}[A-Z]{2}[0-9]{2}", codice):
-        raise ValueError("È richiesto un codice ATC completo di sette caratteri.")
-    return [codice[0], codice[1:3], codice[3], codice[4], codice[5:7]]
-
-
-def _prepara_gerarchia(percorsi, pesi=None):
-    """Cammini radice-foglia di profondità comune; pesi positivi per livello."""
-    if not isinstance(percorsi, (list, tuple)) or not percorsi or not isinstance(percorsi[0], (list, tuple)) or not percorsi[0]:
-        raise ValueError("Occorrono percorsi gerarchici non vuoti.")
-    h = len(percorsi[0])
-    if any(not isinstance(p, (list, tuple)) or len(p) != h
-           or any(not isinstance(v, str) or not v.strip() for v in p) for p in percorsi):
-        raise ValueError("I percorsi devono avere la stessa profondità e livelli testuali non vuoti.")
-    if pesi is None:
-        pesi = [1] * h
-    if not isinstance(pesi, (list, tuple)) or len(pesi) != h or any(not _finito(w) or w <= 0 for w in pesi):
-        raise ValueError("Indicare un peso finito e strettamente positivo per ogni livello.")
-    massimo = max(pesi)
-    # Le distanze non dipendono dalla scala assoluta dei pesi.
-    scalati = [w / massimo for w in pesi]
-    if any(w == 0 for w in scalati):
-        raise ValueError("Rapporto tra pesi troppo piccolo per la precisione numerica.")
-    code = [0.0] * (h + 1)
-    for i in range(h - 1, -1, -1):
-        code[i] = code[i + 1] + scalati[i]
-    normalizzati = [v / code[0] for v in code]
-    if normalizzati[-2] == 0:
-        raise ValueError("Rapporto tra pesi troppo piccolo per la precisione numerica.")
-    return normalizzati
-
-
-def _profondita_lca(a, b):
-    l = 0
-    for v, w in zip(a, b):
-        if v != w:
-            break
-        l += 1
-    return l
-
-
-def distanza_gerarchica(a, b, pesi=None):
-    """Rada normalizzata (eventualmente pesata) su foglie equi-profonde."""
-    code = _prepara_gerarchia([a, b], pesi)
-    return code[_profondita_lca(a, b)]
-
-
-def matrice_gerarchica(percorsi, pesi=None, matching=False):
-    """Normalizzazione teorica: non dividere ancora per il massimo osservato."""
-    code = _prepara_gerarchia(percorsi, pesi)
-    n = len(percorsi)
-    D = [[0.0] * n for _ in range(n)]
-    for i in range(n):
-        for j in range(i + 1, n):
-            l = _profondita_lca(percorsi[i], percorsi[j])
-            D[i][j] = D[j][i] = float(l != len(percorsi[i])) if matching else code[l]
-    return D
 
 
 def matrice_categoriale(vettori, similarita):

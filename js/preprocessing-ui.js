@@ -329,6 +329,7 @@
       presenza: "Presenza o assenza",
       binaria: "Una risposta con due possibilità",
       categoria: "Un gruppo o una categoria",
+      gerarchia: "Un percorso gerarchico in una cella",
       identificativo: "Un codice identificativo",
       data: "Una data o un orario",
       testo: "Un testo o una sequenza",
@@ -341,7 +342,7 @@
   }
 
   function opzioniRuolo(selezionato) {
-    const ruoli = ["quantita", "livello", "presenza", "binaria", "categoria", "insieme", "ciclica", "identificativo", "data", "testo", "risultato", "altro", "ignoto"];
+    const ruoli = ["quantita", "livello", "presenza", "binaria", "categoria", "gerarchia", "insieme", "ciclica", "identificativo", "data", "testo", "risultato", "altro", "ignoto"];
     return ruoli.map(ruolo => `<option value="${ruolo}"${ruolo === selezionato ? " selected" : ""}>${etichettaRuolo(ruolo)}</option>`).join("");
   }
 
@@ -1565,7 +1566,7 @@
           : "Assegna almeno due colonne a questo gruppo.")
         : gruppo.tipo === "vettore_binario" && !tutteBinarie
           ? "Per questo gruppo servono risposte binarie o presenze, con stati 0/1 oppure sì/no."
-          : !tutteQuantitative && !["altro", "vettore_binario"].includes(gruppo.tipo)
+          : !tutteQuantitative && !["altro", "vettore_binario", "gerarchia"].includes(gruppo.tipo)
             ? "Per questa interpretazione servono quantità numeriche: verifica che non siano codici o livelli."
             : `Colonne: ${membri.join(", ")}.`;
       return `<div class="group-config" data-group-id="${gruppo.id}">
@@ -1578,6 +1579,7 @@
           <option value="tempo_coppie"${gruppo.tipo === "tempo_coppie" ? " selected" : ""}>Serie con istanti diversi per ogni riga (coppie tempo-valore)</option>
           <option value="parti"${gruppo.tipo === "parti" ? " selected" : ""}>Parti dello stesso totale (Aitchison)</option>
           <option value="distribuzione"${gruppo.tipo === "distribuzione" ? " selected" : ""}>Distribuzione di probabilità o istogramma</option>
+          <option value="gerarchia"${gruppo.tipo === "gerarchia" ? " selected" : ""}>Livelli di una gerarchia (dalla radice alla foglia)</option>
           <option value="vettore_binario"${gruppo.tipo === "vettore_binario" ? " selected" : ""}>Insieme di presenze/assenze da confrontare come vettore binario</option>
         </select></label>
         <p>${escapeHtml(nota)}</p>
@@ -1816,6 +1818,23 @@
       }).join("");
   }
 
+  function configurazioneGerarchica(nome, gruppo = false, membri = []) {
+    const chiave = gruppo ? "configurazioniGerarchieGruppi" : "configurazioniGerarchie";
+    const conf = interpretazione[chiave]?.[nome] || {};
+    const attr = 'data-hierarchy-map="' + chiave + '" data-hierarchy-id="' + escapeHtml(nome) + '"';
+    const select = (key, choices) => '<select class="hierarchy-setting" ' + attr + ' data-hierarchy-key="' + key + '">' +
+      choices.map(([v,t]) => '<option value="' + escapeHtml(v) + '"' + ((conf[key] || "") === v ? " selected" : "") + '>' + escapeHtml(t) + '</option>').join("") + '</select>';
+    const input = (key, prompt) => '<input type="text" class="hierarchy-setting" ' + attr + ' data-hierarchy-key="' + key + '" value="' +
+      escapeHtml(conf[key] || "") + '" placeholder="' + escapeHtml(prompt) + '">';
+    return '<div class="question-item"><strong>' + (gruppo ? "Livelli del gruppo gerarchico" : 'Percorso della colonna “' + escapeHtml(nome) + '”') +
+      '</strong><p>Ogni percorso parte dalla categoria più generale e raggiunge una foglia. Tutti i percorsi devono avere la stessa profondità; dopo la prima divergenza non si contano livelli comuni.</p>' +
+      (gruppo ? '<p>Seleziona il ruolo categoria per ogni colonna del gruppo.</p><label>Ordine delle colonne, separate da ;' + input("ordine", membri.join("; ")) + '</label>'
+        : '<label>Separatore tra livelli' + select("separatore", [["","Scegli"],["/","Barra /"],["|","Barra verticale |"],[">","Maggiore >"]]) + '</label>') +
+      '<label>Quale differenza conta?' + select("misura", [["","Scegli una misura"],["hierarchy_matching","Simple Matching: percorsi uguali o diversi"],["hierarchy_rada","Rada: profondità dell’antenato comune"],["hierarchy_rada_weighted","Rada pesata: importanza diversa dei livelli"]]) + '</label>' +
+      (conf.misura === "hierarchy_rada_weighted" ? '<label>Un peso positivo per livello, separati da ;' + input("pesi", "es. 3; 2; 1") + '</label>' : "") +
+      '</div>';
+  }
+
   function disegnaQuestionario() {
     nascondiPiano();
     const profili = risultato.questionario.colonne;
@@ -2043,6 +2062,10 @@
     }
     profiliInclusi.filter(profilo =>
       !interpretazione.assegnazioni[profilo.nome] &&
+      interpretazione.colonne[profilo.nome]?.ruolo === "gerarchia"
+    ).forEach(profilo => domande.push(configurazioneGerarchica(profilo.nome)));
+    profiliInclusi.filter(profilo =>
+      !interpretazione.assegnazioni[profilo.nome] &&
       interpretazione.colonne[profilo.nome]?.ruolo === "insieme"
     ).forEach(profilo => {
       const nome = profilo.nome;
@@ -2142,16 +2165,17 @@
       const colonna = risultato.colonne.find(elemento => elemento.nome === profilo.nome);
       return !interpretazione.assegnazioni[profilo.nome]
         && !ruoliStandard.has(ruolo)
-        && ["testo", "identificativo", "insieme", "ciclica"].includes(ruolo)
+        && ["testo", "identificativo", "insieme", "ciclica", "gerarchia"].includes(ruolo)
         && colonna?.mancanti > 0;
     }).forEach(profilo => {
       if (!interpretazione.mancantiSpecializzatiPerColonna) {
         interpretazione.mancantiSpecializzatiPerColonna = {};
       }
       const valore = interpretazione.mancantiSpecializzatiPerColonna[profilo.nome] || "";
+      const ruolo = interpretazione.colonne[profilo.nome]?.ruolo;
       const alternativa = ruolo === "insieme"
         ? `<option value="insieme_vuoto"${valore === "insieme_vuoto" ? " selected" : ""}>Confermo che ogni vuoto è un insieme vuoto osservato</option>`
-        : ruolo === "ciclica" ? "" :
+        : ["ciclica", "gerarchia"].includes(ruolo) ? "" :
           `<option value="stringa_vuota"${valore === "stringa_vuota" ? " selected" : ""}>Confermo che significa un testo di lunghezza zero</option>`;
       domande.push(`<div class="question-item">
         <label><strong>Nella colonna “${escapeHtml(profilo.nome)}”, che cosa significa una casella mancante?</strong>
@@ -2171,6 +2195,15 @@
         (["numerica", "numerica_costante"].includes(tipi[indice]) ||
           (["distribuzione", "tempo_coppie"].includes(gruppo.tipo) && tipi[indice] === "binaria")) &&
           interpretazione.colonne[profilo.nome]?.ruolo === "quantita");
+      if (gruppo.tipo === "gerarchia") {
+        domande.push(configurazioneGerarchica(gruppo.id, true, membri.map(p => p.nome)));
+        if (membri.some(profilo => (risultato.colonne.find(c => c.nome === profilo.nome)?.mancanti || 0) > 0)) {
+          domande.push(domandaAdattiva("mancanti-gruppo-" + gruppo.id, "Come trattare i livelli mancanti nel gruppo “" + escapeHtml(gruppo.nome) + "”?",
+            "Una foglia con percorso incompleto non è confrontabile. Non imputiamo livelli o zeri.",
+            [["escludi_percorso","Escludi l’intero percorso della riga nelle coppie coinvolte"]]));
+        }
+        return;
+      }
       if (gruppo.tipo === "vettore_binario") {
         const binarie = membri.length >= 2 && membri.every((profilo, indice) =>
           ["binaria", "non_numerica", "numerica_costante"].includes(tipi[indice]) &&
@@ -3187,6 +3220,16 @@
       annullaScelteNormalizzazione();
       annullaConfermeCompatibilita();
       disegnaQuestionario();
+      return;
+    }
+    if (evento.target.matches(".hierarchy-setting")) {
+      const campo = evento.target, mappa = campo.dataset.hierarchyMap, id = campo.dataset.hierarchyId;
+      if (!interpretazione[mappa]) interpretazione[mappa] = {};
+      if (!interpretazione[mappa][id]) interpretazione[mappa][id] = {};
+      interpretazione[mappa][id][campo.dataset.hierarchyKey] = campo.value;
+      annullaScelteNormalizzazione();
+      if (campo.tagName === "SELECT") disegnaQuestionario();
+      else nascondiPiano();
       return;
     }
     if (evento.target.matches(".set-setting")) {

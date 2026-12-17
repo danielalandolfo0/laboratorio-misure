@@ -12,7 +12,8 @@ from matematica_base import (ranghi_medi, norma_pesata_logaritmica as _norma_pes
                              kendall_conteggi, kendall_da_conteggi,
                              coseno_stabile as _coseno_stabile, coefficiente_pearson,
                              fattore_cholesky, risolvi_triangolare_inferiore,
-                             conteggi_coppie_binarie, dissimilarita_binaria_da_conteggi)
+                             conteggi_coppie_binarie, dissimilarita_binaria_da_conteggi,
+                             prepara_gerarchia, profondita_lca)
 
 
 def _numero_finito(valore):
@@ -370,3 +371,20 @@ def calcola_stringa_json(tipo: str, x_json: str, y_json: str,
         return json.dumps({"ok": True, "risultato": risultato}, allow_nan=False)
     except (ValueError, TypeError, OverflowError) as errore:
         return json.dumps({"ok": False, "errore": str(errore)})
+
+def calcola_gerarchica(tipo, x, y, parametri=None):
+    """Distanze su percorsi radice-foglia di uguale profondità."""
+    if tipo not in ("hierarchy_matching", "hierarchy_rada", "hierarchy_rada_weighted"):
+        raise ValueError("Misura gerarchica non riconosciuta.")
+    pesi = (parametri or {}).get("pesi") if tipo == "hierarchy_rada_weighted" else None
+    if tipo == "hierarchy_rada_weighted" and pesi is None:
+        raise ValueError("Indica un peso positivo per ogni livello.")
+    costi = prepara_gerarchia([x, y], pesi)
+    l = profondita_lca(x, y)
+    valore = float(l != len(x)) if tipo == "hierarchy_matching" else costi[l]
+    return {"definita": True, "valore": valore, "distanza": valore,
+            "profonditaComune": l, "profondita": len(x)}
+
+
+def calcola_gerarchica_json(tipo, x_json, y_json, parametri_json):
+    return _risultato_numerico_json(calcola_gerarchica, tipo, x_json, y_json, parametri_json)

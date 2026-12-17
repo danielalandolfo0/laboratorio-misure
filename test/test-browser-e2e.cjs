@@ -444,8 +444,43 @@ async function mobile(browser){
   }catch(e){await capture("failure");e.message+="\n"+JSON.stringify(errors);throw e}
   finally{await ctx.close()}
 }
+async function gerarchie(browser){
+  const {ctx,page,capture,errors}=await newPage(browser,"gerarchie",1280);
+  try{
+    await init(page);
+    await page.locator("#data-type").selectOption("hierarchical");
+    await page.waitForFunction(()=>document.querySelector("#result").dataset.motore==="python");
+    equal(number(await page.locator("#result").innerText()),1/3);
+    await page.locator("#measure").selectOption("hierarchy_rada_weighted");
+    await page.locator("#vector-parameter").fill("3, 2, 1");
+    await page.locator("#calculate").click();
+    await page.waitForFunction(()=>document.querySelector("#result").dataset.motore==="python");
+    equal(number(await page.locator("#result").innerText()),1/6);
+    assert.match(await page.locator("#hierarchy-subtitle").innerText(),/2 su 3/);
+    await upload(page,"cammino,etichetta\nA/B/C,x\nA/B/D,x\nA/E/C,x","percorsi.csv");
+    await page.locator("#row-meaning").selectOption("oggetto");
+    await role(page,0,"gerarchia");
+    await role(page,1,"identificativo");
+    await page.locator("#confirm-semantic-types").click();
+    await page.locator("#confirm-preprocessing-phase").click();
+    const included = page.locator('.semantic-use[data-semantic-column="0"]');
+    if(!await included.isChecked()) await included.check();
+    await omit(page,1);
+    await page.locator("#confirm-selection-phase").click();
+    if (!await page.locator('[data-hierarchy-key="separatore"]').isVisible()) await page.locator("#question-focus-all").click();
+    await page.locator('[data-hierarchy-key="separatore"]').selectOption("/");
+    await page.locator('[data-hierarchy-key="misura"]').selectOption("hierarchy_rada");
+    await page.locator("#prepare-comparison-plan").click();
+    await page.locator("#gower-actions").waitFor({state:"visible"});
+    await page.locator("#calculate-gower").click();
+    await page.locator("#gower-result").waitFor({state:"visible"});
+    assert.equal(await page.locator("#gower-matrix-body tr").count(),3);
+    await capture("success");
+  }catch(e){await capture("failure");e.message+="\\n"+JSON.stringify(errors);throw e}
+  finally{await ctx.close()}
+}
 (async()=>{
   const b=await chromium.launch({headless:true,args:["--no-sandbox"]});
-  try{await importaCsv(b);await gower(b);await mobile(b);console.log("E2E Chromium e Pyodide superato")}
+  try{await importaCsv(b);await gower(b);await gerarchie(b);await mobile(b);console.log("E2E Chromium e Pyodide superato")}
   finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

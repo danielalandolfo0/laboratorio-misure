@@ -28,6 +28,12 @@
       aiuto: "Inserisci soltanto 0 e 1, separati da virgole, spazi o punti e virgola.",
       esempio: { x: "1, 1, 0, 0", y: "1, 0, 1, 0", testo: "Esempio binario" }
     },
+    hierarchical: {
+      gruppi: [["Percorsi gerarchici", ["hierarchy_rada", "hierarchy_rada_weighted", "hierarchy_matching"]]],
+      etichettaX: "Percorso x", etichettaY: "Percorso y",
+      aiuto: "Separa i livelli con /, dalla categoria più generale alla foglia. Usa percorsi di uguale profondità, con etichette non vuote.",
+      esempio: { x: "Animali / Mammiferi / Felini", y: "Animali / Mammiferi / Canidi", testo: "Esempio gerarchico" }
+    },
     string: {
       gruppi: [
         ["Posizioni allineate", ["string_hamming", "string_hamming_normalized"]],
@@ -59,7 +65,7 @@
   }
 
   function dimensioneCorrente() {
-    try { return M.leggiVettore($("vector-x").value).length; } catch (_) { return 2; }
+    try { return (tipoDatiCorrente() === "hierarchical" ? M.leggiPercorso($("vector-x").value) : M.leggiVettore($("vector-x").value)).length; } catch (_) { return 2; }
   }
 
   function identitaTestuale(p) {
@@ -79,12 +85,12 @@
       $("q-help").textContent = "Per ottenere una metrica occorre q ≥ 1.";
     }
 
-    const usaVettore = ["weighted_minkowski", "standardized_euclidean"].includes(tipo);
+    const usaVettore = ["weighted_minkowski", "standardized_euclidean", "hierarchy_rada_weighted"].includes(tipo);
     $("vector-parameter-panel").hidden = !usaVettore;
     if (usaVettore) {
-      const pesi = tipo === "weighted_minkowski";
+      const pesi = tipo !== "standardized_euclidean";
       $("vector-parameter-label").textContent = pesi ? "Pesi w" : "Scale s";
-      $("vector-parameter-help").textContent = pesi ? "Inserisci un peso positivo per ogni coordinata." : "Inserisci una scala positiva per ogni coordinata.";
+      $("vector-parameter-help").textContent = tipo === "hierarchy_rada_weighted" ? "Inserisci un peso strettamente positivo per ogni livello, nello stesso ordine del percorso." : pesi ? "Inserisci un peso positivo per ogni coordinata." : "Inserisci una scala positiva per ogni coordinata.";
       $("vector-parameter").value = Array(dimensioneCorrente()).fill("1").join(", ");
     }
 
@@ -100,7 +106,7 @@
     $("vector-help").textContent = c.aiuto;
     $("vector-x").value = c.esempio.x;
     $("vector-y").value = c.esempio.y;
-    const testuale = tipoDatiCorrente() === "string";
+    const testuale = ["string","hierarchical"].includes(tipoDatiCorrente());
     $("vector-x").inputMode = testuale ? "text" : "decimal";
     $("vector-y").inputMode = testuale ? "text" : "decimal";
     $("example-button").textContent = c.esempio.testo;
@@ -112,7 +118,7 @@
     const tipo = misuraCorrente();
     const parametri = {};
     if (["minkowski", "weighted_minkowski"].includes(tipo)) parametri.q = Number($("q").value);
-    if (tipo === "weighted_minkowski") parametri.pesi = M.leggiVettore($("vector-parameter").value);
+    if (["weighted_minkowski","hierarchy_rada_weighted"].includes(tipo)) parametri.pesi = M.leggiVettore($("vector-parameter").value);
     if (tipo === "standardized_euclidean") parametri.scale = M.leggiVettore($("vector-parameter").value);
     if (tipo === "mahalanobis") parametri.matrice = M.leggiMatrice($("matrix-s").value);
     if (tipo === "weighted_binary") {
@@ -285,6 +291,8 @@
     $("rank-panel").hidden = !basataSuiRanghi;
     $("binary-panel").hidden = !binario;
     $("string-panel").hidden = !stringa;
+    const gerarchico = tipoDati === "hierarchical";
+    $("hierarchical-panel").hidden = !gerarchico;
     $("visual-panels").classList.toggle("single-panel", soloCoefficiente || !geometria);
     if (numerico) {
       if (basataSuiRanghi) {
@@ -298,7 +306,12 @@
         } else $("plot").replaceChildren();
       }
     } else if (binario) disegnaBinari(x, y, risultato.conteggi);
-    else disegnaStringhe(risultato);
+    else if (gerarchico) {
+      const l = risultato.profonditaComune;
+      $("hierarchy-subtitle").textContent = "Livelli comuni del prefisso: " + l + " su " + risultato.profondita + ". Dopo la prima divergenza, i nodi appartengono a rami diversi.";
+      $("hierarchy-visualization").innerHTML = '<div class="string-pairs">' +
+        x.map((v,k) => '<div class="string-pair ' + (k < l ? "equal" : "different") + '"><b>Livello ' + (k+1) + '</b><span>' + escapeHtml(v) + '</span><span>' + escapeHtml(y[k]) + '</span><small>' + (k < l ? "comune" : "rami distinti") + '</small></div>').join("") + '</div>';
+    } else disegnaStringhe(risultato);
   }
 
   async function eseguiCalcolo() {
@@ -306,8 +319,8 @@
     const messaggio = $("error");
     try {
       const tipoDati = tipoDatiCorrente();
-      const x = tipoDati === "string" ? M.leggiStringa($("vector-x").value) : M.leggiVettore($("vector-x").value);
-      const y = tipoDati === "string" ? M.leggiStringa($("vector-y").value) : M.leggiVettore($("vector-y").value);
+      const leggi = tipoDati === "hierarchical" ? M.leggiPercorso : tipoDati === "string" ? M.leggiStringa : M.leggiVettore;
+      const x = leggi($("vector-x").value), y = leggi($("vector-y").value);
       const parametri = leggiParametri();
       const tipo = misuraCorrente();
       let risultato, motore = "javascript";
@@ -325,7 +338,8 @@
         : minkowski ? window.Preprocessing?.calcolaMinkowski
         : altreNumeriche ? window.Preprocessing?.calcolaAltreNumeriche
         : correlazione ? window.Preprocessing?.calcolaCorrelazione
-        : tipoDati === "string" ? window.Preprocessing?.calcolaStringa : null;
+        : tipoDati === "string" ? window.Preprocessing?.calcolaStringa
+        : tipoDati === "hierarchical" ? window.Preprocessing?.calcolaGerarchica : null;
       if (calcolaPython) {
         aggiornaTesti(parametri);
         $("result").textContent = "Calcolo…";
@@ -340,6 +354,7 @@
           if (!errore.motoreNonDisponibile) throw errore;
           risultato = tipoDati === "binary" ? M.calcolaBinaria(tipo, x, y, parametri)
             : tipoDati === "string" ? M.calcolaStringa(tipo, x, y)
+            : tipoDati === "hierarchical" ? M.calcolaGerarchica(tipo, x, y, parametri)
             : M.calcolaNumerica(tipo, x, y, parametri);
         }
       } else {
@@ -347,6 +362,7 @@
           ? M.calcolaNumerica(tipo, x, y, parametri)
           : tipoDati === "binary"
             ? M.calcolaBinaria(tipo, x, y, parametri)
+            : tipoDati === "hierarchical" ? M.calcolaGerarchica(tipo, x, y, parametri)
             : M.calcolaStringa(tipo, x, y);
       }
       // Una risposta asincrona precedente non deve sovrascrivere
