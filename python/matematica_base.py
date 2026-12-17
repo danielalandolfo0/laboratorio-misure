@@ -529,13 +529,13 @@ def leggi_percorso_gerarchico(testo, separatore="/"):
 
 
 def prepara_gerarchia(percorsi, pesi=None):
-    """Cammini radice-foglia di profondità comune; pesi positivi per livello."""
+    """Percorsi di profondità variabile; pesi positivi per livello fino a H."""
     if not isinstance(percorsi, (list, tuple)) or not percorsi or not isinstance(percorsi[0], (list, tuple)) or not percorsi[0]:
         raise ValueError("Occorrono percorsi gerarchici non vuoti.")
-    h = len(percorsi[0])
-    if any(not isinstance(p, (list, tuple)) or len(p) != h
+    if any(not isinstance(p, (list, tuple)) or not p
            or any(not isinstance(v, str) or not v.strip() for v in p) for p in percorsi):
-        raise ValueError("I percorsi devono avere la stessa profondità e livelli testuali non vuoti.")
+        raise ValueError("I percorsi devono avere livelli testuali non vuoti.")
+    h = max(map(len, percorsi))
     if pesi is None:
         pesi = [1] * h
     if not isinstance(pesi, (list, tuple)) or len(pesi) != h or any(type(w) not in (int, float) or not math.isfinite(w) or w <= 0 for w in pesi):
@@ -564,9 +564,14 @@ def profondita_lca(a, b):
 
 
 def distanza_gerarchica(a, b, pesi=None):
-    """Rada normalizzata (eventualmente pesata) su foglie equi-profonde."""
+    """Lunghezza del cammino tra i due nodi divisa per il diametro 2H."""
     code = prepara_gerarchia([a, b], pesi)
-    return code[profondita_lca(a, b)]
+    return costo_cammino_gerarchico(a, b, code)
+
+
+def costo_cammino_gerarchico(a, b, code):
+    l = profondita_lca(a, b)
+    return (code[l] - code[len(a)] + code[l] - code[len(b)]) / 2
 
 
 def matrice_gerarchica(percorsi, pesi=None, matching=False):
@@ -577,5 +582,5 @@ def matrice_gerarchica(percorsi, pesi=None, matching=False):
     for i in range(n):
         for j in range(i + 1, n):
             l = profondita_lca(percorsi[i], percorsi[j])
-            D[i][j] = D[j][i] = float(l != len(percorsi[i])) if matching else code[l]
+            D[i][j] = D[j][i] = float(percorsi[i] != percorsi[j]) if matching else costo_cammino_gerarchico(percorsi[i], percorsi[j], code)
     return D

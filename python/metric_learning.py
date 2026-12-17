@@ -535,7 +535,7 @@ def filtra_misure_demo(vettori, misure, dimensione, binario=False):
     """
     if misure and all(m in ("hierarchy_rada", "hierarchy_rada_weighted", "hierarchy_matching") for m in misure):
         _prepara_gerarchia(vettori)
-        if type(dimensione) is not int or dimensione != len(vettori[0]):
+        if type(dimensione) is not int or dimensione != max(map(len, vettori)):
             raise ValueError("Dimensione della gerarchia non valida.")
         return list(misure)
     if type(dimensione) is not int or dimensione < 1 or any(

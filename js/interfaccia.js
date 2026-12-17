@@ -31,7 +31,7 @@
     hierarchical: {
       gruppi: [["Percorsi gerarchici", ["hierarchy_rada", "hierarchy_rada_weighted", "hierarchy_matching"]]],
       etichettaX: "Percorso x", etichettaY: "Percorso y",
-      aiuto: "Separa i livelli con /, dalla categoria più generale alla foglia. Usa percorsi di uguale profondità, con etichette non vuote.",
+      aiuto: "Separa i livelli con /, dalla categoria più generale alla foglia. I percorsi possono avere profondità diverse; ogni livello deve avere un’etichetta.",
       esempio: { x: "Animali / Mammiferi / Felini", y: "Animali / Mammiferi / Canidi", testo: "Esempio gerarchico" }
     },
     string: {
@@ -65,7 +65,9 @@
   }
 
   function dimensioneCorrente() {
-    try { return (tipoDatiCorrente() === "hierarchical" ? M.leggiPercorso($("vector-x").value) : M.leggiVettore($("vector-x").value)).length; } catch (_) { return 2; }
+    try { return tipoDatiCorrente() === "hierarchical"
+      ? Math.max(M.leggiPercorso($("vector-x").value).length, M.leggiPercorso($("vector-y").value).length)
+      : M.leggiVettore($("vector-x").value).length; } catch (_) { return 2; }
   }
 
   function identitaTestuale(p) {
@@ -308,9 +310,9 @@
     } else if (binario) disegnaBinari(x, y, risultato.conteggi);
     else if (gerarchico) {
       const l = risultato.profonditaComune;
-      $("hierarchy-subtitle").textContent = "Livelli comuni del prefisso: " + l + " su " + risultato.profondita + ". Dopo la prima divergenza, i nodi appartengono a rami diversi.";
+      $("hierarchy-subtitle").textContent = "Livelli del prefisso comune: " + l + ". Profondità massima H: " + risultato.profondita + ". Il percorso fra i nodi conta anche gli archi che portano a un discendente.";
       $("hierarchy-visualization").innerHTML = '<div class="string-pairs">' +
-        x.map((v,k) => '<div class="string-pair ' + (k < l ? "equal" : "different") + '"><b>Livello ' + (k+1) + '</b><span>' + escapeHtml(v) + '</span><span>' + escapeHtml(y[k]) + '</span><small>' + (k < l ? "comune" : "rami distinti") + '</small></div>').join("") + '</div>';
+        Array.from({length:Math.max(x.length,y.length)},(_,k) => '<div class="string-pair ' + (k < l ? "equal" : "different") + '"><b>Livello ' + (k+1) + '</b><span>' + escapeHtml(x[k] ?? "—") + '</span><span>' + escapeHtml(y[k] ?? "—") + '</span><small>' + (k < l ? "comune" : "rami distinti") + '</small></div>').join("") + '</div>';
     } else disegnaStringhe(risultato);
   }
 

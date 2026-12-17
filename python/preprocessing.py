@@ -23,7 +23,8 @@ from matematica_base import (quantile_lineare as quantile, media_dev_std, ranghi
                              dispersione_centrata, gauss_jordan,
                              fattore_cholesky, risolvi_triangolare_inferiore,
                              conteggi_coppie_binarie, dissimilarita_binaria_da_conteggi,
-                             prepara_gerarchia, profondita_lca, leggi_percorso_gerarchico)
+                             prepara_gerarchia, profondita_lca, costo_cammino_gerarchico,
+                             leggi_percorso_gerarchico)
 
 
 MANCANTI = {"", "na", "n/a", "null", "?"}
@@ -5953,7 +5954,7 @@ def _calcola_matrice_specializzata(
                     distanza = None
                 else:
                     l = profondita_lca(a, b)
-                    distanza = float(l != len(a)) if matching else costi[l]
+                    distanza = float(a != b) if matching else costo_cammino_gerarchico(a, b, costi)
                 matrice[i][k] = matrice[k][i] = distanza
         limite: float | None = 1.0
     elif percorso["tipo"] == "separato":
@@ -6192,7 +6193,7 @@ def _calcola_matrice_specializzata(
             "Confronto di due insiemi vuoti: dissimilarità zero."
         )
     if metodo in MISURE_GERARCHICHE.values():
-        nota += " Percorsi a profondità comune; normalizzazione teorica, non campionaria."
+        nota += " Percorsi a profondità eventualmente diversa; H è la massima profondità osservata nel blocco. Normalizzazione per 2H (o per il corrispondente totale pesato), non campionaria."
     if metodo == "Distanza ciclica normalizzata":
         nota += (
             f" Periodo P={percorso['parametri']['periodo']} "
