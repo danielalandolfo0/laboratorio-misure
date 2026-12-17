@@ -12,7 +12,10 @@ from matematica_base import (quantile_lineare, media_dev_std,
                              hellinger_demo, jensen_shannon_separata, clr,
                              lunghezza_lcss, dtw_costo_totale as distanza_dtw,
                              dispersione_centrata, gauss_jordan, fattore_cholesky,
-                             risolvi_triangolare_inferiore)
+                             risolvi_triangolare_inferiore,
+                             prepara_gerarchia as _prepara_gerarchia,
+                             profondita_lca as _profondita_lca,
+                             distanza_gerarchica, matrice_gerarchica)
 
 GAMMA = 0.05
 LAMBDA = 0.01
@@ -418,6 +421,9 @@ ETICHETTE = {
     "exact": "Confronto esatto", "hamming_string": "Hamming",
     "levenshtein": "Levenshtein", "damerau_levenshtein": "Damerau–Levenshtein",
     "gower": "Gower",
+    "hierarchy_rada": "Rada normalizzata",
+    "hierarchy_rada_weighted": "Rada pesata normalizzata",
+    "hierarchy_matching": "Matching dei percorsi",
 }
 TOLLERANZA = 1e-12
 SOGLIA_CONFIGURAZIONI = 256
@@ -527,6 +533,11 @@ def filtra_misure_demo(vettori, misure, dimensione, binario=False):
     Mantiene l'ordine delle candidate semantiche. Il trainer verifica
     separatamente se la dissimilarità è calcolabile sui dati trasformati.
     """
+    if misure and all(m in ("hierarchy_rada", "hierarchy_rada_weighted", "hierarchy_matching") for m in misure):
+        _prepara_gerarchia(vettori)
+        if type(dimensione) is not int or dimensione != len(vettori[0]):
+            raise ValueError("Dimensione della gerarchia non valida.")
+        return list(misure)
     if type(dimensione) is not int or dimensione < 1 or any(
             len(v)!=dimensione or any(not _finito(x) for x in v) for v in vettori):
         raise ValueError("Vettori del blocco non validi.")
@@ -564,9 +575,15 @@ def _prepara_blocchi(blocchi, n):
     gruppi = []
     for blocco in blocchi:
         vettori = blocco["vectors"]
-        if "scaling" in blocco:
-            vettori = riscala_vettori(vettori,blocco["scaling"])
         misure = list(blocco["candidateMeasures"])
+        gerarchico = any(m.startswith("hierarchy_") for m in misure)
+        if gerarchico and (not all(m in ("hierarchy_rada", "hierarchy_rada_weighted", "hierarchy_matching") for m in misure) or "productAbsence" in blocco):
+            raise ValueError("Un blocco gerarchico richiede soltanto misure gerarchiche.")
+        if "scaling" in blocco:
+            if gerarchico and blocco["scaling"] != "none":
+                raise ValueError("I livelli gerarchici non devono essere riscalati.")
+            if not gerarchico:
+                vettori = riscala_vettori(vettori,blocco["scaling"])
         # Nei prodotti le misure di abbondanza sono offerte solo se
         # lo zero è un'assenza possibile e i valori riscalati sono non negativi.
         if "productAbsence" in blocco:
@@ -578,7 +595,11 @@ def _prepara_blocchi(blocchi, n):
                         misure.append(misura)
         opzioni = []
         for misura in misure:
-            if misura == "custom_category":
+            if misura in ("hierarchy_rada", "hierarchy_rada_weighted", "hierarchy_matching"):
+                if misura == "hierarchy_rada_weighted" and blocco.get("hierarchyWeights") is None:
+                    raise ValueError("La Rada pesata richiede i pesi per livello.")
+                matrice = matrice_gerarchica(vettori, blocco["hierarchyWeights"] if misura == "hierarchy_rada_weighted" else None, matching=misura == "hierarchy_matching")
+            elif misura == "custom_category":
                 matrice = matrice_categoriale(vettori, blocco.get("categorySimilarities"))
             elif misura == "custom_block":
                 matrice = (matrice_blocco_misto(vettori,blocco["components"])

@@ -10,6 +10,27 @@
   const dominioBinario = "Vettori della stessa dimensione con coordinate uguali a 0 o 1.";
 
   const definizioni = {
+    hierarchy_matching: {
+      nome: "Simple Matching dei percorsi", tipoDati: "hierarchical",
+      formula: String.raw`d(x,y)=\mathbf{1}_{\{x\ne y\}}`,
+      interpretazione: "Distingue soltanto percorsi completamente uguali o differenti.",
+      dominio: "Percorsi radice-foglia di uguale profondità, con etichette non vuote.",
+      proprieta: "Ultrametrica sui percorsi; pseudoultrametrica sulle istanze che condividono un percorso."
+    },
+    hierarchy_rada: {
+      nome: "Distanza di Rada normalizzata", tipoDati: "hierarchical",
+      formula: String.raw`d(x,y)=\frac{h-\ell(x,y)}{h}`,
+      interpretazione: "Conta i livelli dopo il massimo prefisso comune, rispetto alla profondità h.",
+      dominio: "Percorsi radice-foglia di uguale profondità h.",
+      proprieta: "Ultrametrica sui percorsi, con valori in [0,1]."
+    },
+    hierarchy_rada_weighted: {
+      nome: "Distanza di Rada pesata normalizzata", tipoDati: "hierarchical",
+      formula: String.raw`d_w(x,y)=\frac{\sum_{k=\ell(x,y)+1}^{h}w_k}{\sum_{k=1}^{h}w_k}`,
+      interpretazione: "La discordanza dopo l'antenato comune è pesata per livello. I pesi sono relativi.",
+      dominio: "Percorsi di uguale profondità h; un peso finito e strettamente positivo per livello.",
+      proprieta: "Ultrametrica sui percorsi, con valori in [0,1]."
+    },
     minkowski: {
       nome: "Distanza di Minkowski", tipoDati: "numeric",
       formula: String.raw`d_q(x,y)=\left(\sum_{j=1}^{p}|x_j-y_j|^q\right)^{1/q}`,
@@ -524,6 +545,46 @@
     throw new Error("Misura per stringhe non riconosciuta.");
   }
 
+  function leggiPercorso(testo) {
+    const percorso = String(testo).split("/").map(v => v.trim());
+    if (percorso.some(v => !v)) throw Error("Ogni livello deve avere un'etichetta non vuota.");
+    return percorso;
+  }
+
+  function hierarchyCosts(paths,weights=null) {
+    if(!Array.isArray(paths)||!paths.length||!Array.isArray(paths[0])||!paths[0].length)
+      throw Error("Occorrono percorsi gerarchici non vuoti.");
+    const h=paths[0].length;
+    if(paths.some(p=>!Array.isArray(p)||p.length!==h||p.some(v=>typeof v!=="string"||!v.trim())))
+      throw Error("I percorsi devono avere la stessa profondità e livelli testuali non vuoti.");
+    if(weights===null)weights=Array(h).fill(1);
+    if(!Array.isArray(weights)||weights.length!==h||weights.some(w=>!Number.isFinite(w)||w<=0))
+      throw Error("Indicare un peso finito e strettamente positivo per ogni livello.");
+    const max=Math.max(...weights),scaled=weights.map(w=>w/max);
+    if(scaled.some(w=>w===0))throw Error("Rapporto tra pesi troppo piccolo per la precisione numerica.");
+    const costs=Array(h+1).fill(0);
+    for(let i=h-1;i>=0;i--)costs[i]=costs[i+1]+scaled[i];
+    const normalized=costs.map(v=>v/costs[0]);
+    if(normalized[h-1]===0)throw Error("Rapporto tra pesi troppo piccolo per la precisione numerica.");
+    return normalized;
+  }
+  function lcaDepth(a,b) {
+    let l=0;
+    while(l<a.length && a[l]===b[l])l++;
+    return l;
+  }
+
+  function calcolaGerarchica(tipo, x, y, parametri = {}) {
+    if (!["hierarchy_matching","hierarchy_rada","hierarchy_rada_weighted"].includes(tipo))
+      throw Error("Misura gerarchica non riconosciuta.");
+    if (tipo === "hierarchy_rada_weighted" && parametri.pesi == null)
+      throw Error("Indica un peso positivo per ogni livello.");
+    const costi = hierarchyCosts([x,y], tipo === "hierarchy_rada_weighted" ? parametri.pesi : null);
+    const l = lcaDepth(x,y);
+    const valore = tipo === "hierarchy_matching" ? Number(l !== x.length) : costi[l];
+    return {definita:true,valore,distanza:valore,profonditaComune:l,profondita:x.length};
+  }
+
   function formatta(numero) {
     if (numero === null || numero === undefined || !Number.isFinite(numero)) return "Non definita";
     if (Math.abs(numero) < 1e-12) return "0";
@@ -534,7 +595,7 @@
     definizioni, leggiVettore, leggiMatrice, leggiStringa, validaVettori, validaBinari, validaStringhe,
     minkowski, chebyshev, calcola, calcolaNumerica, conteggiBinari,
     calcolaCoseno, coefficientePearson, ranghiMedi, calcolaKendallTauB,
-    calcolaBinaria, calcolaStringa, matriceLevenshtein, matriceDamerauLevenshtein, cholesky, formatta
+    calcolaBinaria, calcolaStringa, calcolaGerarchica, leggiPercorso, matriceLevenshtein, matriceDamerauLevenshtein, cholesky, formatta
   };
 });
 

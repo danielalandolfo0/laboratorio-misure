@@ -263,3 +263,49 @@ rispettivamente la suite e il comportamento in Chromium reale,
 compresa l'esecuzione di Python nel browser. Il successo del
 collaudo è evidenza di regressione, non prova formale della
 correttezza matematica su tutti gli input.
+
+
+## Distanze gerarchiche (foglie equi-profonde)
+
+Un percorso è una lista di h etichette non vuote, con h comune a tutte le
+istanze. Due nodi sono identificati dal prefisso completo, non dalla sola
+etichetta terminale. Le etichette sono testuali e distinguono le maiuscole;
+gli spazi esterni vengono rimossi quando si legge un percorso da una cella.
+
+Indicata con l la lunghezza del massimo prefisso comune:
+- `hierarchy_matching`: 0 se l=h, 1 altrimenti;
+- `hierarchy_rada`: (h-l)/h;
+- `hierarchy_rada_weighted`: sum(w[l:h])/sum(w), convenzione Python
+  a indici da zero. Ogni peso è finito e strettamente positivo.
+
+La distanza di Rada è la lunghezza del cammino tra foglie divisa per la
+lunghezza teorica massima 2h, oppure 2 sum(w). Le tre funzioni sono
+ultrametriche sui percorsi distinti e pseudoultrametriche sulle istanze
+che possono condividere il percorso. Non si applica un secondo
+riscalamento rispetto al massimo osservato.
+
+Il calcolatore accetta percorsi separati da /. Nel CSV si può scegliere
+il ruolo "Percorso gerarchico" dichiarando il separatore (/, |, >) e la
+misura; in alternativa si raggruppano colonne di ruolo categoria e si
+indica esplicitamente l'ordine dalla radice alla foglia. In entrambi i
+casi si tratta di un singolo blocco; la scala teorica resta [0,1] e
+i percorsi incompleti non forniscono contributi alle coppie interessate.
+Gli eventuali pesi di livello si indicano separandoli con ;.
+
+Esempio di blocco del trainer (stesso contratto nel fallback JS):
+```json
+{
+  "id": "gerarchia", "label": "Classificazione",
+  "vectors": [["Animali","Mammiferi","Felini"], ["Animali","Mammiferi","Canidi"]],
+  "candidateMeasures": ["hierarchy_matching", "hierarchy_rada", "hierarchy_rada_weighted"],
+  "hierarchyWeights": [3,2,1],
+  "scaling": "none"
+}
+```
+
+I pesi di livello sono parametri espliciti, non appresi dal trainer;
+il trainer sceglie la misura e il peso del blocco come per gli altri
+blocchi. Il catalogo propone di default soltanto matching e Rada uniforme.
+La versione pesata va richiesta esplicitamente; con pesi uniformi è
+ridondante. Non si supportano ancora percorsi troncati o a profondità
+diversa. I dataset demo esistenti non vengono modificati.
