@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Confronto gerarchico · Laboratorio delle misure</title>
+  <link rel="stylesheet" href="css/stile.css?v=20261114-fase7-problemi2">
+  <script defer src="js/metric-learning-python-fallback.js?v=20261217-hierarchy1"></script>
+  <script defer src="js/hierarchy-demo.js?v=20261217-hierarchy1"></script>
+  <style>
+    .hierarchy-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:1rem; margin:1rem 0; }
+    .hierarchy-fields label { display:flex; flex-direction:column; gap:.3rem; }
+    .hierarchy-fields input { min-width:0; width:100%; box-sizing:border-box; }
+    .hierarchy-table { overflow-x:auto; }
+    .hierarchy-table table { width:100%; border-collapse:collapse; text-align:left; }
+    .hierarchy-table th,.hierarchy-table td { padding:.65rem; border-bottom:1px solid #8885; }
+    .hierarchy-error:empty { display:none; }
+  </style>
+</head>
+<body>
+  <header class="shell">
+    <p><a href="index.html">← Laboratorio delle misure</a></p>
+    <h1>Confronto gerarchico</h1>
+    <p>Confronta due percorsi ATC a cinque livelli. I livelli comuni sono quelli del prefisso, non i singoli caratteri coincidenti.</p>
+  </header>
+  <main>
+    <section class="shell card">
+      <h2>Due codici ATC</h2>
+      <form id="hierarchy-form">
+        <div class="hierarchy-fields">
+          <label>Codice A <input id="code-a" type="text" value="B03BB01" required maxlength="7" autocapitalize="characters" spellcheck="false"></label>
+          <label>Codice B <input id="code-b" type="text" value="B03BA01" required maxlength="7" autocapitalize="characters" spellcheck="false"></label>
+        </div>
+        <fieldset>
+          <legend>Pesi per livello della Rada pesata</legend>
+          <p>Imposta cinque pesi positivi. Sono relativi: moltiplicarli tutti per la stessa costante non cambia il risultato.</p>
+          <div class="hierarchy-fields">
+            <label>Livello 1 <input id="weight-1" type="number" step="any" value="5" required></label>
+            <label>Livello 2 <input id="weight-2" type="number" step="any" value="4" required></label>
+            <label>Livello 3 <input id="weight-3" type="number" step="any" value="3" required></label>
+            <label>Livello 4 <input id="weight-4" type="number" step="any" value="2" required></label>
+            <label>Livello 5 <input id="weight-5" type="number" step="any" value="1" required></label>
+          </div>
+        </fieldset>
+        <button class="action" type="submit">Calcola le distanze</button>
+        <p id="hierarchy-error" class="error hierarchy-error" role="alert"></p>
+      </form>
+    </section>
+    <section class="shell card" id="hierarchy-result" aria-live="polite" hidden>
+      <h2>Risultato</h2>
+      <p>Cammino A: <strong id="path-a"></strong></p>
+      <p>Cammino B: <strong id="path-b"></strong></p>
+      <p>Profondità dell'antenato comune: <strong id="lca-depth"></strong> su 5</p>
+      <div class="hierarchy-table">
+        <table>
+          <thead><tr><th scope="col">Distanza</th><th scope="col">Valore</th><th scope="col">Definizione</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Matching</th><td id="matching"></td><td>0 se i percorsi coincidono, 1 altrimenti.</td></tr>
+            <tr><th scope="row">Rada normalizzata</th><td id="rada"></td><td>Numero di livelli dopo l'antenato comune diviso 5.</td></tr>
+            <tr><th scope="row">Rada pesata normalizzata</th><td id="weighted"></td><td>Somma dei pesi dopo l'antenato comune divisa per la somma di tutti i pesi.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Ogni valore è nell'intervallo [0, 1]. La normalizzazione dipende dalla gerarchia e dai pesi, non dal campione.</p>
+    </section>
+    <section class="shell card">
+      <h2>Ambito del confronto</h2>
+      <p>Il laboratorio controlla la sintassi dei codici, non la loro presenza nel dizionario ATC. Le distanze descrivono esclusivamente la classificazione: non stabiliscono equivalenza terapeutica o sostituibilità dei medicinali.</p>
+    </section>
+  </main>
+</body>
+</html>

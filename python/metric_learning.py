@@ -362,6 +362,69 @@ def matrice_normalizzata(vettori, misura):
         return None
 
 
+def percorso_atc(codice):
+    """Scompone un codice ATC completo nei cinque livelli (non nei caratteri).
+    Verifica la sintassi, non l'appartenenza a un'edizione del dizionario ATC.
+    """
+    import re
+    if not isinstance(codice, str) or not re.fullmatch(r"[A-Z][0-9]{2}[A-Z]{2}[0-9]{2}", codice):
+        raise ValueError("È richiesto un codice ATC completo di sette caratteri.")
+    return [codice[0], codice[1:3], codice[3], codice[4], codice[5:7]]
+
+
+def _prepara_gerarchia(percorsi, pesi=None):
+    """Cammini radice-foglia di profondità comune; pesi positivi per livello."""
+    if not isinstance(percorsi, (list, tuple)) or not percorsi or not isinstance(percorsi[0], (list, tuple)) or not percorsi[0]:
+        raise ValueError("Occorrono percorsi gerarchici non vuoti.")
+    h = len(percorsi[0])
+    if any(not isinstance(p, (list, tuple)) or len(p) != h
+           or any(not isinstance(v, str) or not v.strip() for v in p) for p in percorsi):
+        raise ValueError("I percorsi devono avere la stessa profondità e livelli testuali non vuoti.")
+    if pesi is None:
+        pesi = [1] * h
+    if not isinstance(pesi, (list, tuple)) or len(pesi) != h or any(not _finito(w) or w <= 0 for w in pesi):
+        raise ValueError("Indicare un peso finito e strettamente positivo per ogni livello.")
+    massimo = max(pesi)
+    # Le distanze non dipendono dalla scala assoluta dei pesi.
+    scalati = [w / massimo for w in pesi]
+    if any(w == 0 for w in scalati):
+        raise ValueError("Rapporto tra pesi troppo piccolo per la precisione numerica.")
+    code = [0.0] * (h + 1)
+    for i in range(h - 1, -1, -1):
+        code[i] = code[i + 1] + scalati[i]
+    normalizzati = [v / code[0] for v in code]
+    if normalizzati[-2] == 0:
+        raise ValueError("Rapporto tra pesi troppo piccolo per la precisione numerica.")
+    return normalizzati
+
+
+def _profondita_lca(a, b):
+    l = 0
+    for v, w in zip(a, b):
+        if v != w:
+            break
+        l += 1
+    return l
+
+
+def distanza_gerarchica(a, b, pesi=None):
+    """Rada normalizzata (eventualmente pesata) su foglie equi-profonde."""
+    code = _prepara_gerarchia([a, b], pesi)
+    return code[_profondita_lca(a, b)]
+
+
+def matrice_gerarchica(percorsi, pesi=None, matching=False):
+    """Normalizzazione teorica: non dividere ancora per il massimo osservato."""
+    code = _prepara_gerarchia(percorsi, pesi)
+    n = len(percorsi)
+    D = [[0.0] * n for _ in range(n)]
+    for i in range(n):
+        for j in range(i + 1, n):
+            l = _profondita_lca(percorsi[i], percorsi[j])
+            D[i][j] = D[j][i] = float(l != len(percorsi[i])) if matching else code[l]
+    return D
+
+
 def matrice_categoriale(vettori, similarita):
     """Espande la tabella delle similarità tra categorie alle istanze."""
     if not isinstance(similarita,list) or any(len(v)!=1 or not isinstance(v[0],str) for v in vettori):
@@ -418,6 +481,9 @@ ETICHETTE = {
     "exact": "Confronto esatto", "hamming_string": "Hamming",
     "levenshtein": "Levenshtein", "damerau_levenshtein": "Damerau–Levenshtein",
     "gower": "Gower",
+    "hierarchy_rada": "Rada normalizzata",
+    "hierarchy_rada_weighted": "Rada pesata normalizzata",
+    "hierarchy_matching": "Matching dei percorsi",
 }
 TOLLERANZA = 1e-12
 SOGLIA_CONFIGURAZIONI = 256
@@ -527,6 +593,11 @@ def filtra_misure_demo(vettori, misure, dimensione, binario=False):
     Mantiene l'ordine delle candidate semantiche. Il trainer verifica
     separatamente se la dissimilarità è calcolabile sui dati trasformati.
     """
+    if misure and all(m in ("hierarchy_rada", "hierarchy_rada_weighted", "hierarchy_matching") for m in misure):
+        _prepara_gerarchia(vettori)
+        if type(dimensione) is not int or dimensione != len(vettori[0]):
+            raise ValueError("Dimensione della gerarchia non valida.")
+        return list(misure)
     if type(dimensione) is not int or dimensione < 1 or any(
             len(v)!=dimensione or any(not _finito(x) for x in v) for v in vettori):
         raise ValueError("Vettori del blocco non validi.")
@@ -564,9 +635,15 @@ def _prepara_blocchi(blocchi, n):
     gruppi = []
     for blocco in blocchi:
         vettori = blocco["vectors"]
-        if "scaling" in blocco:
-            vettori = riscala_vettori(vettori,blocco["scaling"])
         misure = list(blocco["candidateMeasures"])
+        gerarchico = any(m.startswith("hierarchy_") for m in misure)
+        if gerarchico and (not all(m in ("hierarchy_rada", "hierarchy_rada_weighted", "hierarchy_matching") for m in misure) or "productAbsence" in blocco):
+            raise ValueError("Un blocco gerarchico richiede soltanto misure gerarchiche.")
+        if "scaling" in blocco:
+            if gerarchico and blocco["scaling"] != "none":
+                raise ValueError("I livelli gerarchici non devono essere riscalati.")
+            if not gerarchico:
+                vettori = riscala_vettori(vettori,blocco["scaling"])
         # Nei prodotti le misure di abbondanza sono offerte solo se
         # lo zero è un'assenza possibile e i valori riscalati sono non negativi.
         if "productAbsence" in blocco:
@@ -578,7 +655,11 @@ def _prepara_blocchi(blocchi, n):
                         misure.append(misura)
         opzioni = []
         for misura in misure:
-            if misura == "custom_category":
+            if misura in ("hierarchy_rada", "hierarchy_rada_weighted", "hierarchy_matching"):
+                if misura == "hierarchy_rada_weighted" and blocco.get("hierarchyWeights") is None:
+                    raise ValueError("La Rada pesata richiede i pesi per livello.")
+                matrice = matrice_gerarchica(vettori, blocco["hierarchyWeights"] if misura == "hierarchy_rada_weighted" else None, matching=misura == "hierarchy_matching")
+            elif misura == "custom_category":
                 matrice = matrice_categoriale(vettori, blocco.get("categorySimilarities"))
             elif misura == "custom_block":
                 matrice = (matrice_blocco_misto(vettori,blocco["components"])

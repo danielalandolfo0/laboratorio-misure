@@ -263,3 +263,43 @@ rispettivamente la suite e il comportamento in Chromium reale,
 compresa l'esecuzione di Python nel browser. Il successo del
 collaudo è evidenza di regressione, non prova formale della
 correttezza matematica su tutti gli input.
+
+
+## Distanze gerarchiche (foglie equi-profonde)
+
+Un percorso è una lista di h etichette non vuote, con h comune a tutte le
+istanze. Due nodi sono identificati dal prefisso completo, non dalla sola
+etichetta terminale. Per ATC completo, `percorso_atc('B03BB01')` produce
+`['B','03','B','B','01']` (sola validazione sintattica).
+
+Indicata con l la lunghezza del massimo prefisso comune:
+- `hierarchy_matching`: 0 se l=h, 1 altrimenti;
+- `hierarchy_rada`: (h-l)/h;
+- `hierarchy_rada_weighted`: sum(w[l:h])/sum(w), convenzione Python
+  a indici da zero. Ogni peso è finito e strettamente positivo.
+
+La distanza di Rada è la lunghezza del cammino tra foglie divisa per la
+lunghezza teorica massima 2h, oppure 2 sum(w). Queste tre funzioni sono
+ultrametriche sui percorsi distinti e pseudoultrametriche sulle istanze
+che possono condividere il percorso. Non si applica un secondo
+riscalamento rispetto al massimo osservato.
+
+Esempio di blocco del trainer (stesso contratto nel fallback JS):
+```json
+{
+  "id": "atc", "label": "ATC",
+  "vectors": [["B","03","B","B","01"], ["B","03","B","A","01"]],
+  "candidateMeasures": ["hierarchy_matching", "hierarchy_rada", "hierarchy_rada_weighted"],
+  "hierarchyWeights": [5,4,3,2,1],
+  "scaling": "none"
+}
+```
+
+I pesi di livello sono parametri espliciti, non appresi dal trainer;
+il trainer sceglie la misura e il peso del blocco come per gli altri
+blocchi. Il catalogo propone di default soltanto matching e Rada uniforme.
+La versione pesata va richiesta esplicitamente; con pesi uniformi è
+ridondante. Non si supportano ancora percorsi troncati o a profondità
+diversa. Non sono ancora integrati il dataset AIFA né le regole
+condizionate su principio attivo/dosaggio. La pagina `gerarchie.html`
+è un semplice laboratorio di confronto, non una raccomandazione clinica.

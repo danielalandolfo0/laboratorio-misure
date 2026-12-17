@@ -25,11 +25,11 @@ SCRIPT = """
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync('js/metric-learning-python-fallback.js','utf8');
-const anchor = 'window.LearningTrainer = Object.freeze({train,labels:LABELS,consistentConstraints,filterDemoMeasures});';
+const anchor = 'window.LearningTrainer = Object.freeze({train,labels:LABELS,consistentConstraints,filterDemoMeasures,atcPath,lcaDepth,hierarchyDistance,hierarchyMatrix});';
 if (!source.includes(anchor)) throw new Error('Export JS non trovato');
 const context = {window:{}};
 vm.runInNewContext(source.replace(anchor,
-  'window.LearningTrainer = {projectSimplex,objective,optimizeWeights,normalizedMatrix,categoryMatrix,consistentConstraints,train,scaleVectors,mixedBlockMatrix,filterDemoMeasures};'), context);
+  'window.LearningTrainer = {projectSimplex,objective,optimizeWeights,normalizedMatrix,categoryMatrix,consistentConstraints,train,scaleVectors,mixedBlockMatrix,filterDemoMeasures,atcPath,lcaDepth,hierarchyDistance,hierarchyMatrix};'), context);
 const T=context.window.LearningTrainer;
 const casi=JSON.parse(fs.readFileSync(0,'utf8'));
 process.stdout.write(JSON.stringify(casi.map(([nome,args])=>T[nome](...args))));

@@ -9,7 +9,8 @@
     pointwise:"Punto per punto", dtw:"DTW", lcss:"LCSS", hamming:"Hamming",
     jaccard:"Jaccard", custom_category:"Similarità personalizzata", custom_block:"Dissimilarità del blocco", matching:"Matching", ordinal_steps:"Livelli ordinati",
     exact:"Confronto esatto", hamming_string:"Hamming", levenshtein:"Levenshtein",
-    damerau_levenshtein:"Damerau–Levenshtein", gower:"Gower"
+    damerau_levenshtein:"Damerau–Levenshtein", gower:"Gower",
+    hierarchy_rada:"Rada normalizzata", hierarchy_rada_weighted:"Rada pesata normalizzata", hierarchy_matching:"Matching dei percorsi"
   });
 
   const dot = (a,b) => a.reduce((sum,value,index) => sum + value * b[index], 0);
@@ -193,6 +194,52 @@
     };
   }
 
+  // Percorsi equi-profondi: i nodi sono identificati dal prefisso, non dal singolo nome.
+  function atcPath(code) {
+    if(typeof code!=="string" || !/^[A-Z][0-9]{2}[A-Z]{2}[0-9]{2}$/.test(code) || code.length!==7)
+      throw Error("È richiesto un codice ATC completo di sette caratteri.");
+    return [code[0],code.slice(1,3),code[3],code[4],code.slice(5,7)];
+  }
+  function hierarchyCosts(paths,weights=null) {
+    if(!Array.isArray(paths)||!paths.length||!Array.isArray(paths[0])||!paths[0].length)
+      throw Error("Occorrono percorsi gerarchici non vuoti.");
+    const h=paths[0].length;
+    if(paths.some(p=>!Array.isArray(p)||p.length!==h||p.some(v=>typeof v!=="string"||!v.trim())))
+      throw Error("I percorsi devono avere la stessa profondità e livelli testuali non vuoti.");
+    if(weights===null)weights=Array(h).fill(1);
+    if(!Array.isArray(weights)||weights.length!==h||weights.some(w=>!Number.isFinite(w)||w<=0))
+      throw Error("Indicare un peso finito e strettamente positivo per ogni livello.");
+    const max=Math.max(...weights),scaled=weights.map(w=>w/max);
+    if(scaled.some(w=>w===0))throw Error("Rapporto tra pesi troppo piccolo per la precisione numerica.");
+    const costs=Array(h+1).fill(0);
+    for(let i=h-1;i>=0;i--)costs[i]=costs[i+1]+scaled[i];
+    const normalized=costs.map(v=>v/costs[0]);
+    if(normalized[h-1]===0)throw Error("Rapporto tra pesi troppo piccolo per la precisione numerica.");
+    return normalized;
+  }
+  function lcaDepth(a,b) {
+    let l=0;
+    while(l<a.length && a[l]===b[l])l++;
+    return l;
+  }
+  function hierarchyDistance(a,b,weights=null) {
+    const costs=hierarchyCosts([a,b],weights);
+    return costs[lcaDepth(a,b)];
+  }
+  function hierarchyMatrix(paths,weights=null,matching=false) {
+    const costs=hierarchyCosts(paths,weights),n=paths.length,D=Array.from({length:n},()=>Array(n).fill(0));
+    for(let i=0;i<n;i++)for(let j=i+1;j<n;j++){
+      const l=lcaDepth(paths[i],paths[j]);
+      D[i][j]=D[j][i]=matching?Number(l!==paths[i].length):costs[l];
+    }
+    return D;
+  }
+  function hierarchyOption(measure,vectors,block) {
+    if(measure==="hierarchy_rada_weighted" && block.hierarchyWeights==null)
+      throw Error("La Rada pesata richiede i pesi per livello.");
+    return hierarchyMatrix(vectors,measure==="hierarchy_rada_weighted"?block.hierarchyWeights:null,measure==="hierarchy_matching");
+  }
+
   function categoryMatrix(vectors, similarities) {
     if (!Array.isArray(similarities) || vectors.some(v => v.length !== 1 || typeof v[0] !== "string")) throw new Error("Configurazione categoriale non valida.");
     const categories = [...new Set(vectors.map(v => v[0]))];
@@ -342,6 +389,11 @@
     return !!prepareMahalanobis(vectors);
   }
   function filterDemoMeasures({vectors,candidateMeasures,dimension:p,binary=false}) {
+    if(candidateMeasures.length&&candidateMeasures.every(m=>["hierarchy_rada","hierarchy_rada_weighted","hierarchy_matching"].includes(m))){
+      hierarchyCosts(vectors);
+      if(!Number.isInteger(p)||p!==vectors[0].length)throw Error("Dimensione della gerarchia non valida.");
+      return [...candidateMeasures];
+    }
     if(!Number.isInteger(p)||p<1||vectors.some(v=>v.length!==p||v.some(x=>typeof x!=="number"||!Number.isFinite(x))))
       throw Error("Vettori del blocco non validi.");
     if(binary)return [...candidateMeasures];
@@ -378,7 +430,12 @@
     if (!constraints.retained.length)
       throw new Error("Le scelte producono soltanto disuguaglianze contraddittorie.");
     const prepared = blocks.map(block => {
-      const vectors = Object.hasOwn(block,"scaling") ? scaleVectors(block.vectors,block.scaling) : block.vectors;
+      const hierarchical=block.candidateMeasures.some(m=>m.startsWith("hierarchy_"));
+      if(hierarchical && (!block.candidateMeasures.every(m=>["hierarchy_rada","hierarchy_rada_weighted","hierarchy_matching"].includes(m)) || Object.hasOwn(block,"productAbsence")))
+        throw Error("Un blocco gerarchico richiede soltanto misure gerarchiche.");
+      if(hierarchical && Object.hasOwn(block,"scaling") && block.scaling!=="none")
+        throw Error("I livelli gerarchici non devono essere riscalati.");
+      const vectors = Object.hasOwn(block,"scaling") && !hierarchical ? scaleVectors(block.vectors,block.scaling) : block.vectors;
       const measures = [...block.candidateMeasures];
       if(Object.hasOwn(block,"productAbsence")){
         if(vectors.some(v=>v.length!==1)||!["yes","no","unsure"].includes(block.productAbsence))
@@ -388,7 +445,7 @@
       }
       const options = measures.map(measure => ({
         measure,
-        matrix:measure === "custom_category" ? categoryMatrix(vectors,block.categorySimilarities) : measure === "custom_block" ? (Object.hasOwn(block,"components") ? mixedBlockMatrix(vectors,block.components) : block.precomputedMatrix) : normalizedMatrix(vectors,measure)
+        matrix:["hierarchy_rada","hierarchy_rada_weighted","hierarchy_matching"].includes(measure) ? hierarchyOption(measure,vectors,block) : measure === "custom_category" ? categoryMatrix(vectors,block.categorySimilarities) : measure === "custom_block" ? (Object.hasOwn(block,"components") ? mixedBlockMatrix(vectors,block.components) : block.precomputedMatrix) : normalizedMatrix(vectors,measure)
       })).filter(option => option.matrix);
       if (!options.length) throw new Error('Nessuna misura calcolabile per il blocco “' + block.label + '”.');
       return {...block,options};
@@ -483,5 +540,5 @@
     });
   }
 
-  window.LearningTrainer = Object.freeze({train,labels:LABELS,consistentConstraints,filterDemoMeasures});
+  window.LearningTrainer = Object.freeze({train,labels:LABELS,consistentConstraints,filterDemoMeasures,atcPath,lcaDepth,hierarchyDistance,hierarchyMatrix});
 })();

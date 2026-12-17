@@ -11,6 +11,7 @@ window.LearningMeasureCatalog = Object.freeze({
   binary: {label:"Stati 0/1 equivalenti", measures:["hamming"]},
   presence: {label:"Presenze e assenze", measures:["jaccard"]},
   nominal: {label:"Categorie senza ordine", measures:["matching"]},
+  hierarchical: {label:"Categorie gerarchiche di uguale profondità", measures:["hierarchy_matching","hierarchy_rada"]},
   ordinal: {label:"Livelli ordinati", measures:["ordinal_steps"]},
   temporal_aligned: {label:"Serie temporali allineate", measures:["pointwise","cosine","correlation","dtw","lcss"]},
   temporal_flexible: {label:"Serie temporali non allineate", measures:["dtw","lcss"]},
