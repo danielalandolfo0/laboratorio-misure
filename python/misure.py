@@ -374,14 +374,19 @@ def calcola_stringa_json(tipo: str, x_json: str, y_json: str,
 
 def calcola_gerarchica(tipo, x, y, parametri=None):
     """Distanze su nodi di una gerarchia anche a profondità diversa."""
-    if tipo not in ("hierarchy_matching", "hierarchy_rada", "hierarchy_rada_weighted"):
+    if tipo not in ("hierarchy_matching", "hierarchy_rada", "hierarchy_rada_weighted", "hierarchy_wu_palmer"):
         raise ValueError("Misura gerarchica non riconosciuta.")
     pesi = (parametri or {}).get("pesi") if tipo == "hierarchy_rada_weighted" else None
     if tipo == "hierarchy_rada_weighted" and pesi is None:
         raise ValueError("Indica un peso positivo per ogni livello.")
     costi = prepara_gerarchia([x, y], pesi)
     l = profondita_lca(x, y)
-    valore = float(x != y) if tipo == "hierarchy_matching" else costo_cammino_gerarchico(x, y, costi)
+    if tipo == "hierarchy_matching":
+        valore = float(x != y)
+    elif tipo == "hierarchy_wu_palmer":
+        valore = (len(x) + len(y) - 2 * l) / (len(x) + len(y))
+    else:
+        valore = costo_cammino_gerarchico(x, y, costi)
     return {"definita": True, "valore": valore, "distanza": valore,
             "profonditaComune": l, "profondita": len(costi) - 1}
 

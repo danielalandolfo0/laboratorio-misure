@@ -67,6 +67,32 @@ class TestGerarchie(unittest.TestCase):
             with self.assertRaises(ValueError):
                 leggi_percorso_gerarchico(c)
 
+    def test_wu_palmer_calcolatore(self):
+        paths = [leggi_percorso_gerarchico(c) for c in
+                 ("C", "C/02", "C/02/AA", "C/02/AB", "C/03", "D/02", "C/02")]
+        misura = "hierarchy_wu_palmer"
+        D = [[calcola_gerarchica(misura, a, b)["valore"] for b in paths] for a in paths]
+        for i,j,atteso in ((1,6,0), (1,2,1/5), (2,3,1/3), (1,4,1/2), (1,5,1)):
+            self.assertAlmostEqual(D[i][j], atteso)
+        for i,j,k in itertools.product(range(len(D)), repeat=3):
+            self.assertAlmostEqual(D[i][j], D[j][i])
+            self.assertLessEqual(D[i][j], D[i][k]+D[k][j]+1e-14)
+            self.assertEqual(D[i][j] == 0, paths[i] == paths[j])
+            self.assertTrue(0 <= D[i][j] <= 1)
+        self.assertGreater(D[2][3], max(D[2][1], D[1][3]))
+        risultato = calcola_gerarchica(misura, paths[2], paths[1])
+        self.assertEqual(risultato["profonditaComune"], 2)
+        self.assertEqual(risultato["valore"], risultato["distanza"])
+        with self.assertRaises(ValueError):
+            calcola_gerarchica(misura, [], ["C"])
+        js = json.loads(subprocess.check_output(
+            ["node", "-e", """const M=require('./js/misure.js');
+            const paths=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+            console.log(JSON.stringify(paths.map(a=>paths.map(b=>
+              M.calcolaGerarchica('hierarchy_wu_palmer',a,b).valore))));"""],
+            cwd=ROOT, input=json.dumps(paths), text=True))
+        self.assertEqual(js, D)
+
     def test_profondita_variabile(self):
         paths = [leggi_percorso_gerarchico(c) for c in
                  ("C/02", "C/02/AA", "C/03/BB", "C/02")]

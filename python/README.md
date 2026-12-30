@@ -295,6 +295,20 @@ un'ultrametrica. Su nodi interni la disuguaglianza ultrametrica non
 è generalmente vera. Simple Matching è 0 per percorsi uguali e 1
 per percorsi diversi, anche se uno è prefisso dell'altro.
 
+Nel solo calcolatore di due percorsi è inoltre disponibile, come scelta
+predefinita, la dissimilarità di Wu–Palmer (complemento della similarità):
+`hierarchy_wu_palmer`, con formula
+
+`d_WP(x,y) = (|x|+|y|-2ℓ)/(|x|+|y|)`.
+
+Il denominatore è positivo perché i due percorsi sono non vuoti. La
+dissimilarità è nulla per percorsi identici e vale 1 se il loro unico
+antenato comune è la radice. Per `C/02` e `C/02/AA` si ottiene 1/5;
+quando le profondità dei percorsi sono uguali coincide con Rada
+normalizzata sulla loro profondità. Non occorre scegliere H.
+Il calcolatore conserva i tre confronti gerarchici precedenti; questa
+aggiunta non modifica il catalogo delle misure del CSV o del trainer.
+
 Nel CSV una colonna può contenere l'intero percorso, con separatore
 dichiarato (/, |, >). In alternativa si possono raggruppare colonne
 di categoria e dichiararne l'ordine dalla radice alla foglia; in tal

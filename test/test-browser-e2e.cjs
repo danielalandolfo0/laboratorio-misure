@@ -450,7 +450,18 @@ async function gerarchie(browser){
     await init(page);
     await page.locator("#data-type").selectOption("hierarchical");
     await page.waitForFunction(()=>document.querySelector("#result").dataset.motore==="python");
+    assert.equal(await page.locator("#measure").inputValue(), "hierarchy_wu_palmer");
     equal(number(await page.locator("#result").innerText()),1/3);
+    await page.locator("#vector-x").fill("C/02/AA");
+    await page.locator("#vector-y").fill("C/02");
+    await page.locator("#calculate").click();
+    await page.waitForFunction(()=>document.querySelector("#result").dataset.motore==="python" && document.querySelector("#result").textContent.trim()==="0,2");
+    assert.match(await page.locator("#hierarchy-subtitle").innerText(),/prefisso comune: 2.*x: 3.*y: 2/);
+    await page.locator("#vector-x").fill("C/02");
+    await page.locator("#calculate").click();
+    await page.waitForFunction(()=>document.querySelector("#result").dataset.motore==="python" && document.querySelector("#result").textContent.trim()==="0");
+    await page.locator("#example-button").click();
+    await page.waitForFunction(()=>document.querySelector("#result").dataset.motore==="python" && document.querySelector("#result").textContent.trim()==="0,333333");
     await page.locator("#measure").selectOption("hierarchy_rada_weighted");
     await page.locator("#vector-parameter").fill("3, 2, 1");
     await page.locator("#calculate").click();

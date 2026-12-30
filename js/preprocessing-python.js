@@ -116,7 +116,7 @@
   // riutilizzando l'interprete Python del CSV.
   async function caricaMisure() {
     await ready;
-    const risposta = await fetch("python/misure.py?v=20261217-hierarchy3", {cache: "no-cache"});
+    const risposta = await fetch("python/misure.py?v=20261230-wu-palmer", {cache: "no-cache"});
     if (!risposta.ok) throw new Error("Non è stato possibile caricare le misure Python.");
     const codice = await risposta.text();
     // Namespace separato per non alterare le funzioni del preprocessing.

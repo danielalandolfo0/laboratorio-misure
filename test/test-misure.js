@@ -84,4 +84,26 @@ quasiUguali(M.calcolaStringa("damerau_levenshtein", "CA", "ABC").valore, 2);
 quasiUguali(M.calcolaStringa("damerau_levenshtein", "", "").valore, 0);
 assert.throws(() => M.calcolaStringa("levenshtein_normalized", "", ""), /stringhe vuote/);
 
+// Wu–Palmer: percorsi identici, antenato-discendente, rami distinti.
+const wp = (a,b) => M.calcolaGerarchica("hierarchy_wu_palmer", M.leggiPercorso(a), M.leggiPercorso(b));
+for (const [a,b,atteso] of [
+  ["C/02","C/02",0],
+  ["C/02","C/02/AA",1/5],
+  ["C/02/AA","C/02/AB",1/3],
+  ["C/02","C/03",1/2],
+  ["C/02","D/02",1],
+  ["C/02/K/X/01","C/02/K/X/02",1/5],
+  ["C / 02","C/02",0]
+]) {
+  const risultato = wp(a,b);
+  quasiUguali(risultato.valore,atteso);
+  quasiUguali(risultato.distanza,atteso);
+  quasiUguali(wp(b,a).valore,atteso);
+  assert.equal(risultato.definita,true);
+}
+assert.equal(wp("C/02/AA","C/02").profonditaComune,2);
+assert.throws(() => M.calcolaGerarchica("hierarchy_wu_palmer", [], ["C"]), /non vuoti/);
+assert.throws(() => wp("C//02","C"), /non vuota/);
+assert.ok(M.definizioni.hierarchy_wu_palmer.formula.includes("ell"));
+
 console.log("Tutti i test matematici sono stati superati.");

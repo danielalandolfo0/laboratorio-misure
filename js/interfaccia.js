@@ -29,7 +29,7 @@
       esempio: { x: "1, 1, 0, 0", y: "1, 0, 1, 0", testo: "Esempio binario" }
     },
     hierarchical: {
-      gruppi: [["Percorsi gerarchici", ["hierarchy_rada", "hierarchy_rada_weighted", "hierarchy_matching"]]],
+      gruppi: [["Percorsi gerarchici", ["hierarchy_wu_palmer", "hierarchy_rada", "hierarchy_rada_weighted", "hierarchy_matching"]]],
       etichettaX: "Percorso x", etichettaY: "Percorso y",
       aiuto: "Separa i livelli con /, dalla categoria più generale alla foglia. I percorsi possono avere profondità diverse; ogni livello deve avere un’etichetta.",
       esempio: { x: "Animali / Mammiferi / Felini", y: "Animali / Mammiferi / Canidi", testo: "Esempio gerarchico" }
@@ -310,9 +310,11 @@
     } else if (binario) disegnaBinari(x, y, risultato.conteggi);
     else if (gerarchico) {
       const l = risultato.profonditaComune;
-      $("hierarchy-subtitle").textContent = "Livelli del prefisso comune: " + l + ". Profondità massima H: " + risultato.profondita + ". Il percorso fra i nodi conta anche gli archi che portano a un discendente.";
+      $("hierarchy-subtitle").textContent = misuraCorrente() === "hierarchy_wu_palmer"
+        ? "Livelli del prefisso comune: " + l + ". Profondità di x: " + x.length + "; profondità di y: " + y.length + ". Normalizzazione sulla somma delle due profondità."
+        : "Livelli del prefisso comune: " + l + ". Profondità massima H: " + risultato.profondita + ". Il percorso fra i nodi conta anche gli archi che portano a un discendente.";
       $("hierarchy-visualization").innerHTML = '<div class="string-pairs">' +
-        Array.from({length:Math.max(x.length,y.length)},(_,k) => '<div class="string-pair ' + (k < l ? "equal" : "different") + '"><b>Livello ' + (k+1) + '</b><span>' + escapeHtml(x[k] ?? "—") + '</span><span>' + escapeHtml(y[k] ?? "—") + '</span><small>' + (k < l ? "comune" : "rami distinti") + '</small></div>').join("") + '</div>';
+        Array.from({length:Math.max(x.length,y.length)},(_,k) => '<div class="string-pair ' + (k < l ? "equal" : "different") + '"><b>Livello ' + (k+1) + '</b><span>' + escapeHtml(x[k] ?? "—") + '</span><span>' + escapeHtml(y[k] ?? "—") + '</span><small>' + (k < l ? "comune" : k >= x.length ? "solo in y" : k >= y.length ? "solo in x" : "rami distinti") + '</small></div>').join("") + '</div>';
     } else disegnaStringhe(risultato);
   }
 

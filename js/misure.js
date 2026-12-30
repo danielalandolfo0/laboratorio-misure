@@ -10,6 +10,14 @@
   const dominioBinario = "Vettori della stessa dimensione con coordinate uguali a 0 o 1.";
 
   const definizioni = {
+    hierarchy_wu_palmer: {
+      nome: "Dissimilarità di Wu–Palmer", tipoDati: "hierarchical",
+      formula: String.raw`d_{WP}(x,y)=1-\frac{2\ell(x,y)}{|x|+|y|}=\frac{|x|+|y|-2\ell(x,y)}{|x|+|y|}`,
+      interpretazione: "Confronta gli archi non condivisi rispetto alla somma delle profondità dei due percorsi. Non richiede una profondità massima H.",
+      dominio: "Percorsi radice-nodo non vuoti, anche di profondità diversa; ℓ è la lunghezza del prefisso comune.",
+      proprieta: "Metrica sui percorsi di un albero radicato, in [0,1]; pseudometrica sulle istanze che condividono un percorso. Non è in generale ultrametrica.",
+      risultato: "Dissimilarità"
+    },
     hierarchy_matching: {
       nome: "Simple Matching dei percorsi", tipoDati: "hierarchical",
       formula: String.raw`d(x,y)=\mathbf{1}_{\{x\ne y\}}`,
@@ -575,13 +583,14 @@
   }
 
   function calcolaGerarchica(tipo, x, y, parametri = {}) {
-    if (!["hierarchy_matching","hierarchy_rada","hierarchy_rada_weighted"].includes(tipo))
+    if (!["hierarchy_matching","hierarchy_rada","hierarchy_rada_weighted","hierarchy_wu_palmer"].includes(tipo))
       throw Error("Misura gerarchica non riconosciuta.");
     if (tipo === "hierarchy_rada_weighted" && parametri.pesi == null)
       throw Error("Indica un peso positivo per ogni livello.");
     const costi = hierarchyCosts([x,y], tipo === "hierarchy_rada_weighted" ? parametri.pesi : null);
     const l = lcaDepth(x,y);
     const valore = tipo === "hierarchy_matching" ? Number(x.length !== y.length || l !== x.length)
+      : tipo === "hierarchy_wu_palmer" ? (x.length+y.length-2*l)/(x.length+y.length)
       : (costi[l]-costi[x.length]+costi[l]-costi[y.length])/2;
     return {definita:true,valore,distanza:valore,profonditaComune:l,profondita:costi.length-1};
   }
